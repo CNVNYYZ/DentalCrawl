@@ -12,7 +12,12 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 URLS: List[str] = [
-    "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9"
+  "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
+    "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D",
+    "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103",
+    "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
+    "https://practice4sale.ca/practice-for-sale.aspx",
+    "https://practiceops.dentistry.utoronto.ca/"
 ]
 
 CRITERIA = """
