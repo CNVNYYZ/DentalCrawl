@@ -1,24 +1,18 @@
 import asyncio
 import os
-import time
-from typing import List, Optional
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from typing import List
 
-import requests
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
-from crawl4ai.deep_crawling import BestFirstCrawlingStrategy
-from crawl4ai.deep_crawling.scorers import KeywordRelevanceScorer
 from google import genai
 from google.genai import types
-from google.genai.errors import ClientError
 from pydantic import BaseModel, Field
 
+# 1. Configure your 7 target URLs and matching criteria
 URLS: List[str] = [
-    "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
-    "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D",
-    "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103",
-    "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
-    "https://practice4sale.ca/practice-for-sale.aspx",
-    "https://practiceops.dentistry.utoronto.ca/",
+    "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9"
 ]
 
 CRITERIA = """
@@ -27,131 +21,101 @@ Find any items, listings, announcements, or updates that meet ALL of these condi
 - needs at least 4 operatories 
 - needs to be a GP/general dentist practice
 Ignore areas outside of 100km from Toronto.
+
 """
 
-MODEL_NAME = "gemini-4-hydrogen"
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 class MatchItem(BaseModel):
-    source_url: str = Field(description="Exact URL where the match was found")
     title: str = Field(description="Short title or summary of the matching item")
     details: str = Field(description="Key facts such as price, date, availability, or status")
     quote_or_context: str = Field(description="Brief supporting snippet from the page")
 
 
-class BatchEvaluation(BaseModel):
+class PageEvaluation(BaseModel):
     has_match: bool = Field(description="True only if at least one item strictly meets CRITERIA")
     matches: List[MatchItem] = Field(default_factory=list)
 
 
-def get_target_urls() -> List[str]:
-    if TEST_ONE_URL and TEST_ONE_URL.strip():
-        return [TEST_ONE_URL.strip()]
-    return URLS
-
-
-async def fetch_pages(urls: List[str]) -> list[tuple[str, str]]:
-    deep_strategy = None
-    if FOLLOW_LINKS:
-        scorer = KeywordRelevanceScorer(keywords=LINK_KEYWORDS, weight=0.7)
-        deep_strategy = BestFirstCrawlingStrategy(
-            max_depth=1,
-            max_pages=MAX_PAGES_PER_SITE,
-            include_external=False,
-            url_scorer=scorer,
-        )
-
+async def fetch_pages(urls: List[str]) -> dict[str, str]:
     browser_cfg = BrowserConfig(headless=True, verbose=False)
     run_cfg = CrawlerRunConfig(
         cache_mode=CacheMode.BYPASS,
         word_count_threshold=20,
-        deep_crawl_strategy=deep_strategy,
     )
-    collected: list[tuple[str, str]] = []
+    pages: dict[str, str] = {}
 
     async with AsyncWebCrawler(config=browser_cfg) as crawler:
-        for start_url in urls:
+        for url in urls:
             try:
-                raw_results = await crawler.arun(url=start_url, config=run_cfg)
-                results = raw_results if isinstance(raw_results, list) else [raw_results]
-                for res in results:
-                    if res.success and res.markdown:
-                        page_url = res.url or start_url
-                        collected.append((page_url, res.markdown[:MAX_CHARS_PER_PAGE]))
-                    elif not res.success:
-                        print(f"[WARN] Failed to crawl {res.url or start_url}: {res.error_message}")
+                result = await crawler.arun(url=url, config=run_cfg)
+                if result.success and result.markdown:
+                    # Trim very long pages to keep prompts fast and within free-tier limits
+                    pages[url] = result.markdown[:25000]
+                else:
+                    print(f"[WARN] Failed to crawl {url}: {result.error_message}")
             except Exception as exc:
-                print(f"[ERROR] Exception crawling {start_url}: {exc}")
+                print(f"[ERROR] Exception crawling {url}: {exc}")
 
-    return collected
+    return pages
 
 
-def evaluate_all_pages_in_one_call(
-    client: genai.Client, pages: list[tuple[str, str]], max_retries: int = 3
-) -> BatchEvaluation:
-    sections = []
-    for idx, (url, markdown_text) in enumerate(pages, start=1):
-        sections.append(f"--- PAGE {idx} ---\nURL: {url}\nCONTENT:\n{markdown_text}")
-
-    combined_pages = "\n\n".join(sections)
+def evaluate_page_with_gemini(client: genai.Client, url: str, markdown_text: str) -> PageEvaluation:
     prompt = f"""
-You are a strict data filter. Evaluate all webpage sections below against the user's criteria.
+You are a strict data filter. Evaluate the webpage content below against the user's criteria.
 Only set has_match=true if there is concrete evidence in the content matching the criteria.
-Include the exact source_url for each matching item.
 
 CRITERIA:
 {CRITERIA}
 
-PAGES:
-{combined_pages}
+SOURCE URL:
+{url}
+
+WEBPAGE MARKDOWN:
+{markdown_text}
 """.strip()
 
-    for attempt in range(max_retries):
-        try:
-            response = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=BatchEvaluation,
-                    temperature=0.1,
-                ),
-            )
-            if response.parsed and isinstance(response.parsed, BatchEvaluation):
-                return response.parsed
-            return BatchEvaluation.model_validate_json(response.text)
-        except ClientError as exc:
-            if exc.code == 429 and attempt < max_retries - 1:
-                wait_sec = 25 * (attempt + 1)
-                print(f"[RATE LIMIT] 429 received; waiting {wait_sec}s before retry...")
-                time.sleep(wait_sec)
-            else:
-                raise
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=PageEvaluation,
+            temperature=0.1,
+        ),
+    )
+
+    if response.parsed and isinstance(response.parsed, PageEvaluation):
+        return response.parsed
+    return PageEvaluation.model_validate_json(response.text)
 
 
-def send_ntfy_alert(evaluation: BatchEvaluation) -> None:
-    topic = os.environ["NTFY_TOPIC"]
+def send_gmail_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
+    gmail_sender = os.environ["GMAIL_SENDER"]
+    gmail_app_password = os.environ["GMAIL_APP_PASSWORD"]
+    gmail_recipient = os.environ.get("GMAIL_RECIPIENT", gmail_sender)
 
-    lines = []
-    for item in evaluation.matches:
-        lines.append(f"Site: {item.source_url}")
-        lines.append(f"- {item.title} ({item.details})")
-        lines.append(f"  {item.quote_or_context}")
+    lines = ["The daily website monitor found matches for your criteria:\n"]
+    for url, evaluation in findings:
+        lines.append(f"URL: {url}")
+        for item in evaluation.matches:
+            lines.append(f"  - {item.title}")
+            lines.append(f"    Details: {item.details}")
+            lines.append(f"    Context: {item.quote_or_context}")
         lines.append("")
 
-    body_text = "\n".join(lines).strip()
+    body_text = "\n".join(lines)
 
-    resp = requests.post(
-        f"https://ntfy.sh/{topic}",
-        data=body_text.encode("utf-8"),
-        headers={
-            "Title": f"Found {len(evaluation.matches)} match(es)",
-            "Priority": "default",
-            "Tags": "mag",
-        },
-        timeout=15,
-    )
-    resp.raise_for_status()
+    msg = MIMEMultipart()
+    msg["From"] = gmail_sender
+    msg["To"] = gmail_recipient
+    msg["Subject"] = f"Website Monitor Alert: Matches found on {len(findings)} site(s)"
+    msg.attach(MIMEText(body_text, "plain"))
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+        server.login(gmail_sender, gmail_app_password)
+        server.send_message(msg)
 
 
 async def main() -> None:
@@ -159,23 +123,20 @@ async def main() -> None:
     if not api_key:
         raise RuntimeError("Missing GEMINI_API_KEY environment variable.")
 
-    target_urls = get_target_urls()
-    pages = await fetch_pages(target_urls)
-    print(f"Fetched {len(pages)} page(s).")
-
-    if not pages:
-        print("No pages fetched. No alert sent.")
-        return
-
     client = genai.Client(api_key=api_key)
-    evaluation = evaluate_all_pages_in_one_call(client, pages)
-    print(f"[EVAL] has_match={evaluation.has_match} ({len(evaluation.matches)} match(es))")
+    pages = await fetch_pages(URLS)
 
-    if evaluation.has_match and evaluation.matches:
-        send_ntfy_alert(evaluation)
-        print("Sent ntfy alert.")
+    findings: list[tuple[str, PageEvaluation]] = []
+    for url, content in pages.items():
+        evaluation = evaluate_page_with_gemini(client, url, content)
+        if evaluation.has_match and evaluation.matches:
+            findings.append((url, evaluation))
+
+    if findings:
+        send_gmail_alert(findings)
+        print(f"Sent Gmail alert with matches from {len(findings)} URL(s).")
     else:
-        print("No matches found today. No alert sent.")
+        print("No matches found today. No email sent.")
 
 
 if __name__ == "__main__":
