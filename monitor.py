@@ -21,19 +21,6 @@ URLS: List[str] = [
     "https://practiceops.dentistry.utoronto.ca/",
 ]
 
-TEST_ONE_URL: "[https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103]"
-FOLLOW_LINKS: bool = False
-MAX_PAGES_PER_SITE: int = 2
-MAX_CHARS_PER_PAGE: int = 5000
-
-LINK_KEYWORDS: List[str] = [
-    "ref.",
-    "view listing",
-    "ref#",
-    "GO",
-    "See More",
-]
-
 CRITERIA = """
 Find any items, listings, announcements, or updates that meet ALL of these conditions:
 - Location has to be in Greater Toronto Area.  This includes Toronto, Scarborough, Markham, Richmond hill.
