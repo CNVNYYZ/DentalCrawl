@@ -4,6 +4,8 @@ from typing import List
 
 import requests
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
+from crawl4ai.deep_crawling import BestFirstCrawlingStrategy
+from crawl4ai.deep_crawling.scorers import KeywordRelevanceScorer
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
@@ -15,7 +17,15 @@ URLS: List[str] = [
     "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
     "https://practice4sale.ca/practice-for-sale.aspx",
     "https://practiceops.dentistry.utoronto.ca/",
-    "https://example.com/page-7",
+]
+
+# Keywords used to prioritize which linked pages to follow first
+LINK_KEYWORDS: List[str] = [
+    "ref.",
+    "view listing",
+    "ref#",
+    "GO",
+    "See More",
 ]
 
 CRITERIA = """
@@ -40,26 +50,37 @@ class PageEvaluation(BaseModel):
     matches: List[MatchItem] = Field(default_factory=list)
 
 
-async def fetch_pages(urls: List[str]) -> dict[str, str]:
+async def fetch_pages(urls: List[str]) -> list[tuple[str, str]]:
+    scorer = KeywordRelevanceScorer(keywords=LINK_KEYWORDS, weight=0.7)
+    deep_strategy = BestFirstCrawlingStrategy(
+        max_depth=1,
+        max_pages=8,
+        include_external=False,
+        url_scorer=scorer,
+    )
     browser_cfg = BrowserConfig(headless=True, verbose=False)
     run_cfg = CrawlerRunConfig(
         cache_mode=CacheMode.BYPASS,
         word_count_threshold=20,
+        deep_crawl_strategy=deep_strategy,
     )
-    pages: dict[str, str] = {}
+    collected: list[tuple[str, str]] = []
 
     async with AsyncWebCrawler(config=browser_cfg) as crawler:
-        for url in urls:
+        for start_url in urls:
             try:
-                result = await crawler.arun(url=url, config=run_cfg)
-                if result.success and result.markdown:
-                    pages[url] = result.markdown[:25000]
-                else:
-                    print(f"[WARN] Failed to crawl {url}: {result.error_message}")
+                raw_results = await crawler.arun(url=start_url, config=run_cfg)
+                results = raw_results if isinstance(raw_results, list) else [raw_results]
+                for res in results:
+                    if res.success and res.markdown:
+                        page_url = res.url or start_url
+                        collected.append((page_url, res.markdown[:20000]))
+                    elif not res.success:
+                        print(f"[WARN] Failed to crawl {res.url or start_url}: {res.error_message}")
             except Exception as exc:
-                print(f"[ERROR] Exception crawling {url}: {exc}")
+                print(f"[ERROR] Exception crawling {start_url}: {exc}")
 
-    return pages
+    return collected
 
 
 def evaluate_page_with_gemini(client: genai.Client, url: str, markdown_text: str) -> PageEvaluation:
@@ -127,7 +148,7 @@ async def main() -> None:
     pages = await fetch_pages(URLS)
 
     findings: list[tuple[str, PageEvaluation]] = []
-    for url, content in pages.items():
+    for url, content in pages:
         evaluation = evaluate_page_with_gemini(client, url, content)
         if evaluation.has_match and evaluation.matches:
             findings.append((url, evaluation))
