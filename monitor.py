@@ -36,7 +36,7 @@ Find any items, listings, announcements, or updates that meet ALL of these condi
 Ignore areas outside of 100km from Toronto.
 """
 
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 class MatchItem(BaseModel):
