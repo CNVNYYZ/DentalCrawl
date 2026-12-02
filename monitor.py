@@ -1,16 +1,13 @@
 import asyncio
 import os
-import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from typing import List
 
+import requests
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-# 1. Configure your 7 target URLs and matching criteria
 URLS: List[str] = [
     "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9"
 ]
@@ -51,7 +48,6 @@ async def fetch_pages(urls: List[str]) -> dict[str, str]:
             try:
                 result = await crawler.arun(url=url, config=run_cfg)
                 if result.success and result.markdown:
-                    # Trim very long pages to keep prompts fast and within free-tier limits
                     pages[url] = result.markdown[:25000]
                 else:
                     print(f"[WARN] Failed to crawl {url}: {result.error_message}")
@@ -91,31 +87,30 @@ WEBPAGE MARKDOWN:
     return PageEvaluation.model_validate_json(response.text)
 
 
-def send_gmail_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
-    gmail_sender = os.environ["GMAIL_SENDER"]
-    gmail_app_password = os.environ["GMAIL_APP_PASSWORD"]
-    gmail_recipient = os.environ.get("GMAIL_RECIPIENT", gmail_sender)
+def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
+    topic = os.environ["NTFY_TOPIC"]
 
-    lines = ["The daily website monitor found matches for your criteria:\n"]
+    lines = []
     for url, evaluation in findings:
-        lines.append(f"URL: {url}")
+        lines.append(f"Site: {url}")
         for item in evaluation.matches:
-            lines.append(f"  - {item.title}")
-            lines.append(f"    Details: {item.details}")
-            lines.append(f"    Context: {item.quote_or_context}")
+            lines.append(f"- {item.title} ({item.details})")
+            lines.append(f"  {item.quote_or_context}")
         lines.append("")
 
-    body_text = "\n".join(lines)
+    body_text = "\n".join(lines).strip()
 
-    msg = MIMEMultipart()
-    msg["From"] = gmail_sender
-    msg["To"] = gmail_recipient
-    msg["Subject"] = f"Website Monitor Alert: Matches found on {len(findings)} site(s)"
-    msg.attach(MIMEText(body_text, "plain"))
-
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-        server.login(gmail_sender, gmail_app_password)
-        server.send_message(msg)
+    resp = requests.post(
+        f"https://ntfy.sh/{topic}",
+        data=body_text.encode("utf-8"),
+        headers={
+            "Title": f"Matches on {len(findings)} site(s)",
+            "Priority": "default",
+            "Tags": "mag",
+        },
+        timeout=15,
+    )
+    resp.raise_for_status()
 
 
 async def main() -> None:
@@ -133,10 +128,10 @@ async def main() -> None:
             findings.append((url, evaluation))
 
     if findings:
-        send_gmail_alert(findings)
-        print(f"Sent Gmail alert with matches from {len(findings)} URL(s).")
+        send_ntfy_alert(findings)
+        print(f"Sent ntfy alert with matches from {len(findings)} URL(s).")
     else:
-        print("No matches found today. No email sent.")
+        print("No matches found today. No alert sent.")
 
 
 if __name__ == "__main__":
