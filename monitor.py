@@ -1,6 +1,9 @@
 import asyncio
 import os
+import time
+from collections import deque
 from typing import List
+from urllib.parse import urldefrag, urlparse
 
 import requests
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
@@ -23,6 +26,35 @@ Ignore areas outside of 100km from Toronto.
 
 MODEL_NAME = "gemini-3.5-flash-lite"
 
+# ---- Link-following settings -------------------------------------------------
+# How many clicks deep to go from the starting page (0 = starting page only,
+# 1 = starting page + links on it, 2 = links of those pages, ...).
+MAX_DEPTH = 1
+
+# Hard cap on pages crawled per starting URL. Protects your Gemini quota and
+# keeps the GitHub Action fast. Each page = one Gemini call.
+MAX_PAGES_PER_SITE = 10
+
+# Only follow a link if its URL contains at least one of these strings.
+# Leave empty ([]) to follow every same-site link (noisy: menus, footers, etc.).
+# Check a real listing's URL on the site and adjust this if needed.
+LINK_MUST_CONTAIN: List[str] = ["/listings/"]
+
+# Never follow links containing any of these strings.
+LINK_MUST_NOT_CONTAIN: List[str] = [
+    "login", "logout", "register", "cart", "checkout", "wp-admin",
+    "mailto:", "tel:", "javascript:",
+]
+
+SKIP_EXTENSIONS = (
+    ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg",
+    ".zip", ".doc", ".docx", ".xls", ".xlsx", ".mp4", ".css", ".js",
+)
+
+# Pause between Gemini calls (seconds) to stay under rate limits.
+GEMINI_DELAY_SECONDS = 1.0
+# ------------------------------------------------------------------------------
+
 
 class MatchItem(BaseModel):
     title: str = Field(description="Short title or summary of the matching item")
@@ -35,24 +67,87 @@ class PageEvaluation(BaseModel):
     matches: List[MatchItem] = Field(default_factory=list)
 
 
+def normalize_url(url: str) -> str:
+    """Drop #fragments so the same page isn't crawled twice."""
+    return urldefrag(url.strip())[0]
+
+
+def host_of(url: str) -> str:
+    host = urlparse(url).netloc.lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def should_follow(link_url: str, start_host: str) -> bool:
+    parsed = urlparse(link_url)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if host_of(link_url) != start_host:
+        return False  # stay on the same website
+    lowered = link_url.lower()
+    if parsed.path.lower().endswith(SKIP_EXTENSIONS):
+        return False
+    if any(bad in lowered for bad in LINK_MUST_NOT_CONTAIN):
+        return False
+    if LINK_MUST_CONTAIN and not any(good in lowered for good in LINK_MUST_CONTAIN):
+        return False
+    return True
+
+
+async def crawl_site(
+    crawler: AsyncWebCrawler, start_url: str, run_cfg: CrawlerRunConfig
+) -> dict[str, str]:
+    """Breadth-first crawl: start page, then its links, then their links, etc."""
+    start_url = normalize_url(start_url)
+    start_host = host_of(start_url)
+
+    pages: dict[str, str] = {}
+    seen: set[str] = {start_url}
+    queue: deque[tuple[str, int]] = deque([(start_url, 0)])
+
+    while queue and len(pages) < MAX_PAGES_PER_SITE:
+        url, depth = queue.popleft()
+        try:
+            result = await crawler.arun(url=url, config=run_cfg)
+        except Exception as exc:
+            print(f"[ERROR] Exception crawling {url}: {exc}")
+            continue
+
+        if not (result.success and result.markdown):
+            print(f"[WARN] Failed to crawl {url}: {result.error_message}")
+            continue
+
+        pages[url] = result.markdown[:25000]
+        print(f"[CRAWL] depth={depth} {url}")
+
+        if depth >= MAX_DEPTH:
+            continue
+
+        for link in (result.links or {}).get("internal", []):
+            href = link.get("href") if isinstance(link, dict) else None
+            if not href:
+                continue
+            href = normalize_url(href)
+            if href in seen or not should_follow(href, start_host):
+                continue
+            seen.add(href)
+            queue.append((href, depth + 1))
+
+    print(f"[CRAWL] {start_url}: collected {len(pages)} page(s).")
+    return pages
+
+
 async def fetch_pages(urls: List[str]) -> dict[str, str]:
     browser_cfg = BrowserConfig(headless=True, verbose=False)
     run_cfg = CrawlerRunConfig(
         cache_mode=CacheMode.BYPASS,
         word_count_threshold=20,
+        delay_before_return_html=2.0,  # give JS-rendered listings time to load
     )
     pages: dict[str, str] = {}
 
     async with AsyncWebCrawler(config=browser_cfg) as crawler:
         for url in urls:
-            try:
-                result = await crawler.arun(url=url, config=run_cfg)
-                if result.success and result.markdown:
-                    pages[url] = result.markdown[:25000]
-                else:
-                    print(f"[WARN] Failed to crawl {url}: {result.error_message}")
-            except Exception as exc:
-                print(f"[ERROR] Exception crawling {url}: {exc}")
+            pages.update(await crawl_site(crawler, url, run_cfg))
 
     return pages
 
@@ -60,6 +155,7 @@ async def fetch_pages(urls: List[str]) -> dict[str, str]:
 def evaluate_page_with_gemini(client: genai.Client, url: str, markdown_text: str) -> PageEvaluation:
     prompt = f"""
 You are a strict data filter. Evaluate the webpage content below against the user's criteria.
+The page may be a listings index or a single listing's detail page.
 Only set has_match=true if there is concrete evidence in the content matching the criteria.
 
 CRITERIA:
@@ -92,19 +188,22 @@ def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
 
     lines = []
     for url, evaluation in findings:
-        lines.append(f"Site: {url}")
+        lines.append(f"Page: {url}")
         for item in evaluation.matches:
             lines.append(f"- {item.title} ({item.details})")
             lines.append(f"  {item.quote_or_context}")
         lines.append("")
 
-    body_text = "\n".join(lines).strip()
+    body_bytes = "\n".join(lines).strip().encode("utf-8")
+    # ntfy rejects messages over ~4 KB, so trim if many pages matched.
+    if len(body_bytes) > 3800:
+        body_bytes = body_bytes[:3800] + "\n...(truncated)".encode("utf-8")
 
     resp = requests.post(
         f"https://ntfy.sh/{topic}",
-        data=body_text.encode("utf-8"),
+        data=body_bytes,
         headers={
-            "Title": f"Matches on {len(findings)} site(s)",
+            "Title": f"Matches on {len(findings)} page(s)",
             "Priority": "default",
             "Tags": "mag",
         },
@@ -123,15 +222,21 @@ async def main() -> None:
 
     findings: list[tuple[str, PageEvaluation]] = []
     for url, content in pages.items():
-        evaluation = evaluate_page_with_gemini(client, url, content)
+        try:
+            evaluation = evaluate_page_with_gemini(client, url, content)
+        except Exception as exc:
+            # One bad page (rate limit, parse error) shouldn't kill the whole run.
+            print(f"[ERROR] Gemini evaluation failed for {url}: {exc}")
+            continue
         if evaluation.has_match and evaluation.matches:
             findings.append((url, evaluation))
+        time.sleep(GEMINI_DELAY_SECONDS)
 
     if findings:
         send_ntfy_alert(findings)
-        print(f"Sent ntfy alert with matches from {len(findings)} URL(s).")
+        print(f"Sent ntfy alert with matches from {len(findings)} page(s).")
     else:
-        print("No matches found today. No alert sent.")
+        print(f"No matches found today across {len(pages)} page(s). No alert sent.")
 
 
 if __name__ == "__main__":
