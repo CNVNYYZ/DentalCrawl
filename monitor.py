@@ -19,6 +19,13 @@ URLS: List[str] = [
     "https://practiceops.dentistry.utoronto.ca/",
 ]
 
+# Set to a single URL string (e.g. "https://example.com/page-1") to test one site only.
+# Set to None to scan all URLs in URLS.
+TEST_ONE_URL: "[https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103]"
+
+# Set to False during quick testing to fetch only the exact page(s) without following links.
+FOLLOW_LINKS: bool = True
+
 # Keywords used to prioritize which linked pages to follow first
 LINK_KEYWORDS: List[str] = [
     "ref.",
