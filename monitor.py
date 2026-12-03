@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import time
 from collections import deque
 from typing import List
@@ -11,19 +12,62 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-URLS: List[str] = [
-    "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
-    "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D",
-    "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103",
-    "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
-    "https://practice4sale.ca/practice-for-sale.aspx",
-    "https://practiceops.dentistry.utoronto.ca/"
+# ---- Sites to monitor --------------------------------------------------------
+# Each site can have its own settings. Only "url" is required.
+#
+#   url                    page to start from
+#   link_must_contain      only follow links whose URL contains one of these
+#                          strings ([] = follow every same-site link)
+#   link_must_not_contain  never follow links containing these strings
+#   max_depth              clicks deep from the start page (default 2)
+#   max_pages              cap on pages crawled for this site (default 30)
+#   evaluate_start_page    send the start page itself to Gemini (default True)
+#   row_keywords           only follow links found on lines of the page that
+#                          contain one of these words (used for job-board style
+#                          tables where most rows are not practices for sale)
+SITES: List[dict] = [
+    {
+        "url": "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
+        "link_must_contain": ["/listings/"],
+        "max_pages": 40,
+    },
+    {
+        "url": "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D",
+        "link_must_contain": ["/listings/"],
+        "link_must_not_contain": ["/fr/"],  # skip the French duplicate pages
+        "max_pages": 40,
+    },
+    {
+        "url": "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103",
+        "link_must_contain": ["/practices-for-sale/"],  # unverified guess
+        "max_pages": 30,
+    },
+    {
+        "url": "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
+        "link_must_contain": [],  # same-host links only; menu links go to another host
+        "link_must_not_contain": ["create-account", "terms"],
+        "max_pages": 30,
+    },
+    {
+        "url": "https://practice4sale.ca/practice-for-sale.aspx",
+        "link_must_contain": ["detail.aspx"],
+        "max_depth": 1,
+        "max_pages": 30,
+    },
+    {
+        "url": "https://practiceops.dentistry.utoronto.ca/",
+        "link_must_contain": ["/listing/"],
+        "row_keywords": ["Practice for sale"],  # skip the ~250 job ads
+        "evaluate_start_page": False,  # 292-row table is too long to judge in one go
+        "max_depth": 1,
+        "max_pages": 60,
+    },
 ]
 
 CRITERIA = """
 Find any items, listings, announcements, or updates that meet ALL of these conditions:
 - Location has to be in Greater Toronto Area.  This includes Toronto, Scarborough, Markham, Richmond hill.
-- needs at least 5 operatories
+- needs at least 4 operatories 
 - needs to be a GP/general dentist practice
 Ignore areas outside of 100km from Toronto.
 
@@ -31,22 +75,11 @@ Ignore areas outside of 100km from Toronto.
 
 MODEL_NAME = "gemini-3.5-flash-lite"
 
-# ---- Link-following settings -------------------------------------------------
-# How many clicks deep to go from the starting page (0 = starting page only,
-# 1 = starting page + links on it, 2 = links of those pages, ...).
-MAX_DEPTH = 1
+DEFAULT_MAX_DEPTH = 1
+DEFAULT_MAX_PAGES = 30
 
-# Hard cap on pages crawled per starting URL. Protects your Gemini quota and
-# keeps the GitHub Action fast. Each page = one Gemini call.
-MAX_PAGES_PER_SITE = 30
-
-# Only follow a link if its URL contains at least one of these strings.
-# Leave empty ([]) to follow every same-site link (noisy: menus, footers, etc.).
-# Check a real listing's URL on the site and adjust this if needed.
-LINK_MUST_CONTAIN: List[str] = ["/listings/"]
-
-# Never follow links containing any of these strings.
-LINK_MUST_NOT_CONTAIN: List[str] = [
+# Links containing any of these are never followed, on any site.
+GLOBAL_LINK_MUST_NOT_CONTAIN: List[str] = [
     "login", "logout", "register", "cart", "checkout", "wp-admin",
     "mailto:", "tel:", "javascript:",
 ]
@@ -56,8 +89,13 @@ SKIP_EXTENSIONS = (
     ".zip", ".doc", ".docx", ".xls", ".xlsx", ".mp4", ".css", ".js",
 )
 
-# Pause between Gemini calls (seconds) to stay under rate limits.
-GEMINI_DELAY_SECONDS = 1.0
+# Set True to skip any page that a site's robots.txt disallows for crawlers.
+# (Some sites, e.g. roicorp.com, disallow automated access.)
+RESPECT_ROBOTS_TXT = False
+
+# Pause between Gemini calls (seconds), and how long to wait before one retry.
+GEMINI_DELAY_SECONDS = 4.0
+GEMINI_RETRY_WAIT_SECONDS = 20.0
 # ------------------------------------------------------------------------------
 
 
@@ -82,7 +120,7 @@ def host_of(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def should_follow(link_url: str, start_host: str) -> bool:
+def should_follow(link_url: str, start_host: str, site: dict) -> bool:
     parsed = urlparse(link_url)
     if parsed.scheme not in ("http", "https"):
         return False
@@ -91,25 +129,53 @@ def should_follow(link_url: str, start_host: str) -> bool:
     lowered = link_url.lower()
     if parsed.path.lower().endswith(SKIP_EXTENSIONS):
         return False
-    if any(bad in lowered for bad in LINK_MUST_NOT_CONTAIN):
+    blocked = GLOBAL_LINK_MUST_NOT_CONTAIN + site.get("link_must_not_contain", [])
+    if any(bad in lowered for bad in blocked):
         return False
-    if LINK_MUST_CONTAIN and not any(good in lowered for good in LINK_MUST_CONTAIN):
+    must = site.get("link_must_contain", [])
+    if must and not any(good in lowered for good in must):
         return False
     return True
 
 
+def links_from_rows(markdown: str, keywords: List[str]) -> List[str]:
+    """Pull links only from lines of the page that mention one of the keywords."""
+    wanted = [k.lower() for k in keywords]
+    found: List[str] = []
+    for line in markdown.splitlines():
+        if any(k in line.lower() for k in wanted):
+            found.extend(re.findall(r"\((https?://[^)\s]+)\)", line))
+    return found
+
+
+def candidate_links(result, site: dict) -> List[str]:
+    """Links on a crawled page that we might follow."""
+    if site.get("row_keywords"):
+        return links_from_rows(str(result.markdown), site["row_keywords"])
+    hrefs = []
+    for link in (result.links or {}).get("internal", []):
+        href = link.get("href") if isinstance(link, dict) else None
+        if href:
+            hrefs.append(href)
+    return hrefs
+
+
 async def crawl_site(
-    crawler: AsyncWebCrawler, start_url: str, run_cfg: CrawlerRunConfig
+    crawler: AsyncWebCrawler, site: dict, run_cfg: CrawlerRunConfig
 ) -> dict[str, str]:
     """Breadth-first crawl: start page, then its links, then their links, etc."""
-    start_url = normalize_url(start_url)
+    start_url = normalize_url(site["url"])
     start_host = host_of(start_url)
+    max_depth = site.get("max_depth", DEFAULT_MAX_DEPTH)
+    max_pages = site.get("max_pages", DEFAULT_MAX_PAGES)
+    evaluate_start = site.get("evaluate_start_page", True)
 
     pages: dict[str, str] = {}
+    crawled = 0
     seen: set[str] = {start_url}
     queue: deque[tuple[str, int]] = deque([(start_url, 0)])
 
-    while queue and len(pages) < MAX_PAGES_PER_SITE:
+    while queue and crawled < max_pages:
         url, depth = queue.popleft()
         try:
             result = await crawler.arun(url=url, config=run_cfg)
@@ -121,38 +187,44 @@ async def crawl_site(
             print(f"[WARN] Failed to crawl {url}: {result.error_message}")
             continue
 
-        pages[url] = result.markdown[:25000]
+        crawled += 1
         print(f"[CRAWL] depth={depth} {url}")
+        if depth > 0 or evaluate_start:
+            pages[url] = str(result.markdown)[:25000]
 
-        if depth >= MAX_DEPTH:
+        if depth >= max_depth:
             continue
 
-        for link in (result.links or {}).get("internal", []):
-            href = link.get("href") if isinstance(link, dict) else None
-            if not href:
-                continue
+        for href in candidate_links(result, site):
             href = normalize_url(href)
-            if href in seen or not should_follow(href, start_host):
+            if href in seen or not should_follow(href, start_host, site):
                 continue
             seen.add(href)
             queue.append((href, depth + 1))
 
-    print(f"[CRAWL] {start_url}: collected {len(pages)} page(s).")
+    print(f"[CRAWL] {start_host}: crawled {crawled} page(s), {len(pages)} to evaluate.")
     return pages
 
 
-async def fetch_pages(urls: List[str]) -> dict[str, str]:
+async def fetch_pages(sites: List[dict]) -> dict[str, str]:
     browser_cfg = BrowserConfig(headless=True, verbose=False)
-    run_cfg = CrawlerRunConfig(
+    cfg_kwargs = dict(
         cache_mode=CacheMode.BYPASS,
         word_count_threshold=20,
         delay_before_return_html=2.0,  # give JS-rendered listings time to load
     )
-    pages: dict[str, str] = {}
+    if RESPECT_ROBOTS_TXT:
+        cfg_kwargs["check_robots_txt"] = True
+    run_cfg = CrawlerRunConfig(**cfg_kwargs)
 
+    pages: dict[str, str] = {}
     async with AsyncWebCrawler(config=browser_cfg) as crawler:
-        for url in urls:
-            pages.update(await crawl_site(crawler, url, run_cfg))
+        for site in sites:
+            try:
+                pages.update(await crawl_site(crawler, site, run_cfg))
+            except Exception as exc:
+                # One broken site shouldn't stop the others.
+                print(f"[ERROR] Site failed {site['url']}: {exc}")
 
     return pages
 
@@ -244,29 +316,36 @@ def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
         ).raise_for_status()
 
 
+def evaluate_with_retry(client: genai.Client, url: str, content: str) -> PageEvaluation | None:
+    """Evaluate one page; retry once after a pause (rate limits), else give up on it."""
+    for attempt in (1, 2):
+        try:
+            return evaluate_page_with_gemini(client, url, content)
+        except Exception as exc:
+            print(f"[ERROR] Gemini attempt {attempt} failed for {url}: {exc}")
+            if attempt == 1:
+                time.sleep(GEMINI_RETRY_WAIT_SECONDS)
+    return None
+
+
 async def main() -> None:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("Missing GEMINI_API_KEY environment variable.")
 
     client = genai.Client(api_key=api_key)
-    pages = await fetch_pages(URLS)
+    pages = await fetch_pages(SITES)
 
     findings: list[tuple[str, PageEvaluation]] = []
     for url, content in pages.items():
-        try:
-            evaluation = evaluate_page_with_gemini(client, url, content)
-        except Exception as exc:
-            # One bad page (rate limit, parse error) shouldn't kill the whole run.
-            print(f"[ERROR] Gemini evaluation failed for {url}: {exc}")
-            continue
-        if evaluation.has_match and evaluation.matches:
+        evaluation = evaluate_with_retry(client, url, content)
+        if evaluation and evaluation.has_match and evaluation.matches:
             findings.append((url, evaluation))
         time.sleep(GEMINI_DELAY_SECONDS)
 
     if findings:
         send_ntfy_alert(findings)
-        print(f"Sent ntfy alert with matches from {len(findings)} page(s).")
+        print(f"Sent ntfy alerts for {len(findings)} matching page(s).")
     else:
         print(f"No matches found today across {len(pages)} page(s). No alert sent.")
 
