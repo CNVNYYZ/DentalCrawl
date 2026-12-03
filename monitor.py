@@ -12,7 +12,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 URLS: List[str] = [
-  "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
+    "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
     "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D",
     "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103",
     "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
@@ -23,7 +23,7 @@ URLS: List[str] = [
 CRITERIA = """
 Find any items, listings, announcements, or updates that meet ALL of these conditions:
 - Location has to be in Greater Toronto Area.  This includes Toronto, Scarborough, Markham, Richmond hill.
-- needs at least 4 operatories 
+- needs at least 5 operatories
 - needs to be a GP/general dentist practice
 Ignore areas outside of 100km from Toronto.
 
@@ -38,7 +38,7 @@ MAX_DEPTH = 1
 
 # Hard cap on pages crawled per starting URL. Protects your Gemini quota and
 # keeps the GitHub Action fast. Each page = one Gemini call.
-MAX_PAGES_PER_SITE = 10
+MAX_PAGES_PER_SITE = 30
 
 # Only follow a link if its URL contains at least one of these strings.
 # Leave empty ([]) to follow every same-site link (noisy: menus, footers, etc.).
@@ -188,33 +188,60 @@ WEBPAGE MARKDOWN:
     return PageEvaluation.model_validate_json(response.text)
 
 
+MAX_ALERTS_PER_RUN = 15  # safety cap on how many notifications one run can send
+
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(str(text).split())  # collapse newlines/extra spaces
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _ascii(text: str) -> str:
+    # HTTP headers can't carry most non-Latin characters; strip them from headers only.
+    return text.encode("ascii", "ignore").decode("ascii").strip()
+
+
 def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
+    """Send one short notification per matching page, so none get cut off.
+
+    Tapping a notification opens that page (via the Click header).
+    """
     topic = os.environ["NTFY_TOPIC"]
+    to_send = findings[:MAX_ALERTS_PER_RUN]
 
-    lines = []
-    for url, evaluation in findings:
-        lines.append(f"Page: {url}")
-        for item in evaluation.matches:
-            lines.append(f"- {item.title} ({item.details})")
-            lines.append(f"  {item.quote_or_context}")
-        lines.append("")
+    for url, evaluation in to_send:
+        lines = []
+        for item in evaluation.matches[:3]:
+            lines.append(f"{_clip(item.title, 100)}")
+            lines.append(_clip(item.details, 250))
+            lines.append("")
+        lines.append(url)
+        body = "\n".join(lines).strip()
 
-    body_bytes = "\n".join(lines).strip().encode("utf-8")
-    # ntfy rejects messages over ~4 KB, so trim if many pages matched.
-    if len(body_bytes) > 3800:
-        body_bytes = body_bytes[:3800] + "\n...(truncated)".encode("utf-8")
+        title = _ascii(_clip(evaluation.matches[0].title, 80)) or "Dental practice match"
 
-    resp = requests.post(
-        f"https://ntfy.sh/{topic}",
-        data=body_bytes,
-        headers={
-            "Title": f"Matches on {len(findings)} page(s)",
-            "Priority": "default",
-            "Tags": "mag",
-        },
-        timeout=15,
-    )
-    resp.raise_for_status()
+        resp = requests.post(
+            f"https://ntfy.sh/{topic}",
+            data=body.encode("utf-8"),
+            headers={
+                "Title": title,
+                "Click": url,
+                "Priority": "default",
+                "Tags": "mag",
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        time.sleep(1)
+
+    extra = len(findings) - len(to_send)
+    if extra > 0:
+        requests.post(
+            f"https://ntfy.sh/{topic}",
+            data=f"{extra} more matching page(s) not sent. Check the Actions log.".encode("utf-8"),
+            headers={"Title": "More matches", "Tags": "mag"},
+            timeout=15,
+        ).raise_for_status()
 
 
 async def main() -> None:
