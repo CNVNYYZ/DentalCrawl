@@ -1,0 +1,1037 @@
+{
+ "pages": {
+  "https://listings.heapsanddoyle.com": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://listings.heapsanddoyle.com/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://listings.heapsanddoyle.com/?city=&practice=&province=ON&revenue=&status=&submit=1": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6654101555014834551": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6661629396412721587": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6666818987266901247": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668581554516976311": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668583034512274682": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668584584519773361": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668585514511826927": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668586384516972431": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668587514516566147": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668588754512677861": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668590034519924568": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668590934515853560": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6668592354516704608": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6669465745208671645": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6669488905209235695": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6669729243633317470": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6670596150351294676": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6671366996224743355": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6671449253634983502": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6672188493633153478": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6672281699114424930": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6672365893944320876": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6672368283945521492": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6673749365529262148": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6676640613635407529": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6687835850211119878": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6687844263639177358": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6688102440026082490": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6691308810618033589": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6694464886216801694": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695452808429965985": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695453368428644667": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695453828425029708": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695454428428016957": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695455448424247114": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695456078429989746": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6695735819387280880": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6701416653183845745": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6701453668865185105": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6701513721748271808": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6701643338429792141": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6704811051013807911": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6704840311011419680": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6707619853181663200": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6707802703025156918": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6712186863634343726": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6714419903021430032": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6718697343634807062": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6718776934329873971": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6720536025819308388": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6722101367663285465": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6723068876332884914": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6724554705293279337": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6725583883637095983": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6725585755526742320": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://practiceops.dentistry.utoronto.ca/listing/6726462136012946058": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/1/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/10/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/11/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/12/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/13/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/14/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/15/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/16/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/17/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/2/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/2/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/26/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/3/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/3/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/4/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/4/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/5/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/5/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/6/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/6/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/7/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/8/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/dental/page/9/?listing_location=103&listing_practice_type=0": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/optometry/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/optometry/page/2/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://roicorp.com/practices-for-sale/veterinary/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on3992/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4073/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4341/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4527/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4562/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4609/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4610/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4636/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4639/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4641/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4688/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4719/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4740/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://tierthree.ca/listings/on4741/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4757/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4772/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4795/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4825/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4849/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4851/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4869/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4881/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4883/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4893/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4921/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4925/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://tierthree.ca/listings/on4947/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4966/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on4995/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on5000/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on5029/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on5043/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on5060/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://tierthree.ca/listings/on5061/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/on5099/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/page/2/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/page/3/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://tierthree.ca/listings/page/4/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": true
+  },
+  "https://tierthree.ca/listings/page/6/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province%3A9": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1457-york-region-8-ops-1-9-gross-building-available/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1459-southwestern-ontario-31-ops-1176-patients/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1461-north-of-the-gta-7-ops/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1463-north-york-21-ops/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1464-ottawa-area-31-ops/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1465-north-york-42-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1466-york-region-2-operatories-with-room-to-expand/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1468/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1469-north-shore-3-ops/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1470-central-toronto-2-x-2-ops-1-building/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1471-fraser-valley-4-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1472-ottawa-area-41-operatories-1195000-gross-revenues/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1473-london-3-ops/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1474-bruce-county-4-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1477-rural-northeast-alberta-5-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1480-kw-tri-cities-31-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1481-hygiene-clinic-etobicoke-2-ops/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1483-west-central-toronto-4-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1484-stratford-3-operatories-plus-building/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1485-markham-2-operatory-assets-only-condo-available/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1486-downtwon-toronto-4-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1487-north-eastern-ontario-2-operatories-motivated-owner/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1488-vancouver-3-operatory-potential-1-equipped/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1489-toronto-3-operatories-assets-only/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1490-ottawa-area-31-ops-2/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1491-scarborough-41-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1492-oshawa-4-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1493-assets-only-21-op-clinic-condo-unit/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1494-north-scarborough-6-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1496-victoria-bc-3-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1497-willowdale-4-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1499-richmond-hill-5-operatories/": {
+   "alerted": true,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12",
+   "pending": false
+  },
+  "https://www.ppsales.com/listings/ref-1500-ottawa-west-3-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1501-east-kingston-3-operatories/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://www.ppsales.com/listings/ref-1502-rural-southwestern-ontario-5-ops-property-available/": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  }
+ }
+}
