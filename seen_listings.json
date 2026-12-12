@@ -723,11 +723,11 @@
    "last_seen": "2026-12-12"
   },
   "https://tierthree.ca/listings/on4925/": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://tierthree.ca/listings/on4947/": {
    "alerted": false,
@@ -797,11 +797,11 @@
    "last_seen": "2026-12-12"
   },
   "https://tierthree.ca/listings/page/4/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://tierthree.ca/listings/page/6/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D": {
    "alerted": false,
