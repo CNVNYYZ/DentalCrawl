@@ -24,6 +24,24 @@
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12"
   },
+  "https://practice4sale.ca/detail.aspx?i=20141": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practice4sale.ca/detail.aspx?i=50143": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
+  "https://practice4sale.ca/practice-for-sale.aspx": {
+   "alerted": false,
+   "first_seen": "2026-12-12",
+   "last_checked": "2026-12-12",
+   "last_seen": "2026-12-12"
+  },
   "https://practiceops.dentistry.utoronto.ca/listing/6654101555014834551": {
    "alerted": false,
    "first_seen": "2026-12-12",
@@ -31,11 +49,11 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6661629396412721587": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6666818987266901247": {
    "alerted": false,
@@ -104,32 +122,32 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6669465745208671645": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6669488905209235695": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6669729243633317470": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6670596150351294676": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6671366996224743355": {
    "alerted": false,
@@ -138,18 +156,18 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6671449253634983502": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6672188493633153478": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6672281699114424930": {
    "alerted": false,
@@ -170,11 +188,11 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6673749365529262148": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6676640613635407529": {
    "alerted": false,
@@ -213,11 +231,11 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6695452808429965985": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6695453368428644667": {
    "alerted": false,
@@ -262,25 +280,25 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6701453668865185105": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6701513721748271808": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6701643338429792141": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6704811051013807911": {
    "alerted": false,
@@ -361,11 +379,11 @@
    "last_seen": "2026-12-12"
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6725585755526742320": {
-   "alerted": false,
+   "alerted": true,
    "first_seen": "2026-12-12",
    "last_checked": "2026-12-12",
    "last_seen": "2026-12-12",
-   "pending": true
+   "pending": false
   },
   "https://practiceops.dentistry.utoronto.ca/listing/6726462136012946058": {
    "alerted": false,
