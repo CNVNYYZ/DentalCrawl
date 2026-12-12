@@ -25,6 +25,11 @@ from pydantic import BaseModel, Field
 #   max_depth              clicks deep from the start page (default 2)
 #   max_pages              cap on pages crawled for this site (default 30)
 #   evaluate_start_page    send the start page itself to Gemini (default True)
+#   browser_steps          things to do on the START page before reading it, e.g.
+#                          {"select_option": "Ontario", "click_text": "Go",
+#                           "wait_for_link": "detail.aspx"}
+#                          (pick a dropdown choice, click a button by its text,
+#                          then wait until a link containing that text appears)
 #   row_keywords           only follow links found on lines of the page that
 #                          contain one of these words (used for job-board style
 #                          tables where most rows are not practices for sale)
@@ -54,7 +59,12 @@ SITES: List[dict] = [
     {
         "url": "https://practice4sale.ca/practice-for-sale.aspx",
         "link_must_contain": ["detail.aspx"],
-        "max_depth": 1,
+        "browser_steps": {
+            "select_option": "Ontario",   # dropdown choice
+            "click_text": "Go",           # button to press afterwards
+            "wait_for_link": "detail.aspx",  # wait until results (detail links) appear
+        },
+        "max_depth": 1,  # start page (after Go) -> detail pages
         "max_pages": 30,
     },
     {
@@ -172,8 +182,51 @@ def candidate_links(result, site: dict) -> List[str]:
     return hrefs
 
 
+def build_start_page_actions(steps: dict) -> tuple[list[str], str | None]:
+    """Turn a site's browser_steps into crawl4ai (js_code, wait_for) values."""
+    option = json.dumps(steps.get("select_option", ""))
+    button = json.dumps(steps.get("click_text", ""))
+    link = steps.get("wait_for_link")
+
+    js = f"""
+(async () => {{
+  const wantOption = {option}.trim().toLowerCase();
+  const wantButton = {button}.trim().toLowerCase();
+
+  if (wantOption) {{
+    for (const sel of document.querySelectorAll('select')) {{
+      const opt = [...sel.options].find(o => o.text.trim().toLowerCase() === wantOption)
+               || [...sel.options].find(o => o.text.trim().toLowerCase().includes(wantOption));
+      if (opt) {{ sel.value = opt.value; opt.selected = true; break; }}
+    }}
+  }}
+
+  if (wantButton) {{
+    const label = e => ((e.value || e.innerText || e.textContent || '') + '').trim().toLowerCase();
+    const btn = [...document.querySelectorAll(
+      'button, input[type=submit], input[type=button], input[type=image], a'
+    )].find(e => label(e) === wantButton);
+    // Click on a short delay so this script finishes before any page reload starts.
+    if (btn) setTimeout(() => btn.click(), 100);
+  }}
+}})();
+""".strip()
+
+    wait_for = None
+    if link:
+        wait_for = (
+            "js:() => document.querySelectorAll("
+            + json.dumps(f'a[href*="{link}"]')
+            + ").length > 0"
+        )
+    return [js], wait_for
+
+
 async def crawl_site(
-    crawler: AsyncWebCrawler, site: dict, run_cfg: CrawlerRunConfig
+    crawler: AsyncWebCrawler,
+    site: dict,
+    run_cfg: CrawlerRunConfig,
+    start_cfg: CrawlerRunConfig | None = None,
 ) -> dict[str, str]:
     """Breadth-first crawl: start page, then its links, then their links, etc."""
     start_url = normalize_url(site["url"])
@@ -190,7 +243,9 @@ async def crawl_site(
     while queue and crawled < max_pages:
         url, depth = queue.popleft()
         try:
-            result = await crawler.arun(url=url, config=run_cfg)
+            # Browser steps (dropdown + button) apply to the start page only.
+            cfg = start_cfg if (depth == 0 and start_cfg) else run_cfg
+            result = await crawler.arun(url=url, config=cfg)
         except Exception as exc:
             print(f"[ERROR] Exception crawling {url}: {exc}")
             continue
@@ -232,8 +287,15 @@ async def fetch_pages(sites: List[dict]) -> dict[str, str]:
     pages: dict[str, str] = {}
     async with AsyncWebCrawler(config=browser_cfg) as crawler:
         for site in sites:
+            start_cfg = None
+            if site.get("browser_steps"):
+                js_code, wait_for = build_start_page_actions(site["browser_steps"])
+                start_kwargs = dict(cfg_kwargs, js_code=js_code)
+                if wait_for:
+                    start_kwargs["wait_for"] = wait_for
+                start_cfg = CrawlerRunConfig(**start_kwargs)
             try:
-                pages.update(await crawl_site(crawler, site, run_cfg))
+                pages.update(await crawl_site(crawler, site, run_cfg, start_cfg))
             except Exception as exc:
                 # One broken site shouldn't stop the others.
                 print(f"[ERROR] Site failed {site['url']}: {exc}")
