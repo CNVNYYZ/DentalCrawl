@@ -5,9 +5,17 @@ on:
     - cron: "17 13 * * *"
   workflow_dispatch:
 
+# Never let two runs overlap (they would both try to update seen_listings.json).
+concurrency:
+  group: daily-monitor
+  cancel-in-progress: false
+
 jobs:
   monitor:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write   # needed to save seen_listings.json back to the repo
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -29,3 +37,14 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python monitor.py
+
+      - name: Save seen listings
+        if: always()   # save progress even if the monitor step failed late
+        run: |
+          if [ -f seen_listings.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add seen_listings.json
+            git diff --staged --quiet || git commit -m "Update seen listings"
+            git push
+          fi
