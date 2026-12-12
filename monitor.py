@@ -1,8 +1,11 @@
 import asyncio
+import json
 import os
 import re
 import time
 from collections import deque
+from datetime import date, timedelta
+from pathlib import Path
 from typing import List
 from urllib.parse import urldefrag, urlparse
 
@@ -66,16 +69,25 @@ SITES: List[dict] = [
 
 CRITERIA = """
 Find any items, listings, announcements, or updates that meet ALL of these conditions:
-- Location has to be in Greater Toronto Area.  This includes Toronto, Scarborough, Markham, Richmond hill.
-- needs at least 4 operatories 
-- needs to be a GP/general dentist practice
-Ignore areas outside of 100km from Toronto.
-
+- It is a dental practice or clinic FOR SALE (not a job ad, lease, or office-space notice).
+- It is located within about 50 km (straight line) of North York, Toronto. Qualifying cities:
+  Toronto (all districts, including North York, Scarborough, Etobicoke, East York), Vaughan
+  (Woodbridge, Concord, Maple, Thornhill), Richmond Hill, Markham (Unionville), Mississauga,
+  Brampton, Pickering, Ajax, Whitby, Oshawa, Oakville, Milton, Halton Hills (Georgetown),
+  Caledon (Bolton), King City, Aurora, Newmarket, East Gwillimbury, Bradford,
+  Whitchurch-Stouffville, Uxbridge. Regional labels also qualify when they clearly point to
+  those places: "GTA", "York Region", "Peel Region", "Durham Region (Pickering to Oshawa only)",
+  "Halton Region (Oakville/Milton/Halton Hills only)".
+- NOT qualifying: Burlington, Hamilton, Barrie, Orangeville, Georgina/Keswick, Innisfil,
+  Bowmanville/Clarington, Niagara, Kitchener-Waterloo, London, Ottawa, and anything farther away.
+- It needs at least 4 operatories, and the operatory count must be stated on the page.
+- It needs to be a GP/general dentist practice (not orthodontic, endodontic, periodontal,
+  denture, or hygiene-only).
 """
 
 MODEL_NAME = "gemini-3.5-flash-lite"
 
-DEFAULT_MAX_DEPTH = 1
+DEFAULT_MAX_DEPTH = 2
 DEFAULT_MAX_PAGES = 30
 
 # Links containing any of these are never followed, on any site.
@@ -260,6 +272,65 @@ WEBPAGE MARKDOWN:
     return PageEvaluation.model_validate_json(response.text)
 
 
+# ---- Memory of listings already checked/alerted ------------------------------
+# The GitHub workflow commits this file back to the repo after each run, so the
+# next run knows which listing pages it has already told you about.
+SEEN_FILE = Path(__file__).resolve().parent / "seen_listings.json"
+
+# A page that did NOT match is looked at again after this many days (in case the
+# listing was updated). A page you were already alerted about is never re-alerted.
+RECHECK_NON_MATCH_DAYS = 14
+
+# Forget pages that haven't appeared on any crawl for this long (sold/removed).
+FORGET_AFTER_DAYS = 60
+
+
+def load_seen() -> dict:
+    try:
+        data = json.loads(SEEN_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except Exception as exc:
+        print(f"[WARN] Could not read {SEEN_FILE.name} ({exc}); starting fresh.")
+        return {}
+    pages = data.get("pages", {}) if isinstance(data, dict) else {}
+    return pages if isinstance(pages, dict) else {}
+
+
+def save_seen(pages: dict) -> None:
+    SEEN_FILE.write_text(
+        json.dumps({"pages": pages}, indent=1, sort_keys=True), encoding="utf-8"
+    )
+
+
+def _days_ago(iso_date: str | None, today: date) -> int | None:
+    try:
+        return (today - date.fromisoformat(iso_date)).days
+    except Exception:
+        return None
+
+
+def needs_evaluation(entry: dict | None, today: date) -> bool:
+    if not entry:
+        return True  # never seen
+    if entry.get("alerted"):
+        return False  # already told you; never again
+    if entry.get("pending"):
+        return True  # matched earlier but the alert wasn't sent yet
+    age = _days_ago(entry.get("last_checked"), today)
+    return age is None or age >= RECHECK_NON_MATCH_DAYS
+
+
+def prune_seen(seen: dict, today: date) -> dict:
+    kept = {}
+    for url, entry in seen.items():
+        age = _days_ago(entry.get("last_seen") or entry.get("last_checked"), today)
+        if age is None or age <= FORGET_AFTER_DAYS:
+            kept[url] = entry
+    return kept
+# ------------------------------------------------------------------------------
+
+
 MAX_ALERTS_PER_RUN = 15  # safety cap on how many notifications one run can send
 
 
@@ -273,13 +344,15 @@ def _ascii(text: str) -> str:
     return text.encode("ascii", "ignore").decode("ascii").strip()
 
 
-def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
+def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> list[str]:
     """Send one short notification per matching page, so none get cut off.
 
     Tapping a notification opens that page (via the Click header).
+    Returns the URLs that were actually sent, so only those are marked as seen.
     """
     topic = os.environ["NTFY_TOPIC"]
     to_send = findings[:MAX_ALERTS_PER_RUN]
+    sent: list[str] = []
 
     for url, evaluation in to_send:
         lines = []
@@ -292,28 +365,37 @@ def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> None:
 
         title = _ascii(_clip(evaluation.matches[0].title, 80)) or "Dental practice match"
 
-        resp = requests.post(
-            f"https://ntfy.sh/{topic}",
-            data=body.encode("utf-8"),
-            headers={
-                "Title": title,
-                "Click": url,
-                "Priority": "default",
-                "Tags": "mag",
-            },
-            timeout=15,
-        )
-        resp.raise_for_status()
+        try:
+            resp = requests.post(
+                f"https://ntfy.sh/{topic}",
+                data=body.encode("utf-8"),
+                headers={
+                    "Title": title,
+                    "Click": url,
+                    "Priority": "default",
+                    "Tags": "mag",
+                },
+                timeout=15,
+            )
+            resp.raise_for_status()
+            sent.append(url)
+        except Exception as exc:
+            print(f"[ERROR] ntfy send failed for {url}: {exc}")
         time.sleep(1)
 
     extra = len(findings) - len(to_send)
     if extra > 0:
-        requests.post(
-            f"https://ntfy.sh/{topic}",
-            data=f"{extra} more matching page(s) not sent. Check the Actions log.".encode("utf-8"),
-            headers={"Title": "More matches", "Tags": "mag"},
-            timeout=15,
-        ).raise_for_status()
+        try:
+            requests.post(
+                f"https://ntfy.sh/{topic}",
+                data=f"{extra} more matching page(s) will be sent in the next run.".encode("utf-8"),
+                headers={"Title": "More matches queued", "Tags": "mag"},
+                timeout=15,
+            ).raise_for_status()
+        except Exception as exc:
+            print(f"[ERROR] ntfy overflow notice failed: {exc}")
+
+    return sent
 
 
 def evaluate_with_retry(client: genai.Client, url: str, content: str) -> PageEvaluation | None:
@@ -334,20 +416,53 @@ async def main() -> None:
         raise RuntimeError("Missing GEMINI_API_KEY environment variable.")
 
     client = genai.Client(api_key=api_key)
-    pages = await fetch_pages(SITES)
+    today = date.today()
+    today_iso = today.isoformat()
 
-    findings: list[tuple[str, PageEvaluation]] = []
-    for url, content in pages.items():
-        evaluation = evaluate_with_retry(client, url, content)
-        if evaluation and evaluation.has_match and evaluation.matches:
-            findings.append((url, evaluation))
-        time.sleep(GEMINI_DELAY_SECONDS)
+    seen = load_seen()
+    print(f"[MEMORY] {len(seen)} page(s) remembered from earlier runs.")
 
-    if findings:
-        send_ntfy_alert(findings)
-        print(f"Sent ntfy alerts for {len(findings)} matching page(s).")
-    else:
-        print(f"No matches found today across {len(pages)} page(s). No alert sent.")
+    try:
+        pages = await fetch_pages(SITES)
+
+        # Note which remembered pages are still on the sites (for pruning later).
+        for url in pages:
+            if url in seen:
+                seen[url]["last_seen"] = today_iso
+
+        findings: list[tuple[str, PageEvaluation]] = []
+        skipped = 0
+        for url, content in pages.items():
+            if not needs_evaluation(seen.get(url), today):
+                skipped += 1
+                continue
+
+            evaluation = evaluate_with_retry(client, url, content)
+            time.sleep(GEMINI_DELAY_SECONDS)
+            if evaluation is None:
+                continue  # failed twice: leave it unrecorded so tomorrow retries it
+
+            entry = seen.setdefault(url, {"first_seen": today_iso, "alerted": False})
+            entry["last_seen"] = today_iso
+            entry["last_checked"] = today_iso
+            if evaluation.has_match and evaluation.matches:
+                entry["pending"] = True  # cleared once the alert is really sent
+                findings.append((url, evaluation))
+
+        if findings:
+            sent = send_ntfy_alert(findings)
+            for url in sent:
+                seen[url]["alerted"] = True
+                seen[url]["pending"] = False
+            print(f"Sent alerts for {len(sent)} of {len(findings)} matching page(s).")
+        else:
+            print("No new matches found today. No alert sent.")
+
+        print(f"[MEMORY] Skipped {skipped} already-handled page(s); "
+              f"evaluated {len(pages) - skipped}.")
+    finally:
+        save_seen(prune_seen(seen, today))
+        print(f"[MEMORY] Saved {SEEN_FILE.name}.")
 
 
 if __name__ == "__main__":
