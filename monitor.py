@@ -29,7 +29,8 @@ from pydantic import BaseModel, Field
 #                          {"select_option": "Ontario", "click_text": "Go",
 #                           "wait_for_link": "detail.aspx"}
 #                          (pick a dropdown choice, click a button by its text,
-#                          then wait until a link containing that text appears)
+#                          then wait until MORE links containing that text appear
+#                          than were on the page before the click)
 #   row_keywords           only follow links found on lines of the page that
 #                          contain one of these words (used for job-board style
 #                          tables where most rows are not practices for sale)
@@ -62,7 +63,7 @@ SITES: List[dict] = [
         "browser_steps": {
             "select_option": "Ontario",   # dropdown choice
             "click_text": "Go",           # button to press afterwards
-            "wait_for_link": "detail.aspx",  # wait until results (detail links) appear
+            "wait_for_link": "detail.aspx",  # wait until new detail links appear (not the chiropractic ones already there)
         },
         "max_depth": 1,  # start page (after Go) -> detail pages
         "max_pages": 30,
@@ -183,31 +184,58 @@ def candidate_links(result, site: dict) -> List[str]:
 
 
 def build_start_page_actions(steps: dict) -> tuple[list[str], str | None]:
-    """Turn a site's browser_steps into crawl4ai (js_code, wait_for) values."""
+    """Turn a site's browser_steps into crawl4ai (js_code, wait_for) values.
+
+    The wait condition is "more links containing `wait_for_link` than there were
+    before we clicked anything", so links that were already on the page (for
+    example another tab's listings) don't end the wait early.
+    """
     option = json.dumps(steps.get("select_option", ""))
     button = json.dumps(steps.get("click_text", ""))
-    link = steps.get("wait_for_link")
+    link = steps.get("wait_for_link") or ""
+    link_selector = json.dumps(f'a[href*="{link}"]') if link else "null"
 
     js = f"""
 (async () => {{
   const wantOption = {option}.trim().toLowerCase();
   const wantButton = {button}.trim().toLowerCase();
+  const linkSelector = {link_selector};
 
+  // Remember how many result links exist now; sessionStorage survives a page reload.
+  try {{
+    if (linkSelector) {{
+      sessionStorage.setItem('__crawl_baseline', String(document.querySelectorAll(linkSelector).length));
+    }}
+  }} catch (e) {{}}
+
+  let chosenSelect = null;
   if (wantOption) {{
     for (const sel of document.querySelectorAll('select')) {{
       const opt = [...sel.options].find(o => o.text.trim().toLowerCase() === wantOption)
                || [...sel.options].find(o => o.text.trim().toLowerCase().includes(wantOption));
-      if (opt) {{ sel.value = opt.value; opt.selected = true; break; }}
+      if (opt) {{ sel.value = opt.value; opt.selected = true; chosenSelect = sel; break; }}
     }}
   }}
 
   if (wantButton) {{
-    const label = e => ((e.value || e.innerText || e.textContent || '') + '').trim().toLowerCase();
+    // A button's label may be its text, value, alt text (image buttons), title or aria-label.
+    const labels = e => [
+      e.value, e.innerText, e.textContent, e.alt, e.title,
+      e.getAttribute && e.getAttribute('aria-label'),
+      ...[...(e.querySelectorAll ? e.querySelectorAll('img') : [])].map(i => i.alt),
+    ].filter(Boolean).map(x => String(x).trim().toLowerCase());
+
     const btn = [...document.querySelectorAll(
       'button, input[type=submit], input[type=button], input[type=image], a'
-    )].find(e => label(e) === wantButton);
-    // Click on a short delay so this script finishes before any page reload starts.
-    if (btn) setTimeout(() => btn.click(), 100);
+    )].find(e => labels(e).includes(wantButton));
+
+    if (btn) {{
+      // Click on a short delay so this script finishes before any page reload starts.
+      setTimeout(() => btn.click(), 100);
+    }} else if (chosenSelect) {{
+      // No button found: some pages react to the dropdown change by itself.
+      chosenSelect.dispatchEvent(new Event('change', {{ bubbles: true }}));
+    }}
   }}
 }})();
 """.strip()
@@ -215,9 +243,9 @@ def build_start_page_actions(steps: dict) -> tuple[list[str], str | None]:
     wait_for = None
     if link:
         wait_for = (
-            "js:() => document.querySelectorAll("
-            + json.dumps(f'a[href*="{link}"]')
-            + ").length > 0"
+            "js:() => { let base = 0; "
+            "try { base = Number(sessionStorage.getItem('__crawl_baseline')) || 0; } catch (e) {} "
+            "return document.querySelectorAll(" + json.dumps(f'a[href*="{link}"]') + ").length > base; }"
         )
     return [js], wait_for
 
@@ -262,12 +290,16 @@ async def crawl_site(
         if depth >= max_depth:
             continue
 
+        queued = 0
         for href in candidate_links(result, site):
             href = normalize_url(href)
             if href in seen or not should_follow(href, start_host, site):
                 continue
             seen.add(href)
             queue.append((href, depth + 1))
+            queued += 1
+        if depth == 0:
+            print(f"[CRAWL] {start_host}: start page gave {queued} link(s) to follow.")
 
     print(f"[CRAWL] {start_host}: crawled {crawled} page(s), {len(pages)} to evaluate.")
     return pages
