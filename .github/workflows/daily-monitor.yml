@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       show_all:
-        description: "Show ALL clinics currently available (re-checks everything, ignores and does not change the seen-listings memory)"
+        description: "RESET + show ALL clinics currently available (clears the seen-listings memory and starts over as if it were the first run)"
         type: boolean
         default: false
 
