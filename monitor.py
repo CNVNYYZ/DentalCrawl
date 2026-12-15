@@ -985,8 +985,9 @@ def write_step_summary(entries: list[tuple[str, str, str]], failed: int) -> None
         fh.write("\n".join(lines) + "\n")
 
 
-def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> None:
-    """Send the full list as a few notifications, each small enough not to be cut off."""
+def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> bool:
+    """Send the full list as a few notifications, each small enough not to be cut off.
+    Returns True only if every notification was sent."""
     topic = os.environ["NTFY_TOPIC"]
     blocks = [f"{i}. {title}\n{details}\n{url}" for i, (title, details, url) in enumerate(entries, 1)]
     if not blocks:
@@ -1005,6 +1006,7 @@ def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> None:
     if current:
         chunks.append(current)
 
+    all_sent = True
     for k, chunk in enumerate(chunks, 1):
         body = "\n\n".join(chunk)
         if failed and k == len(chunks):
@@ -1018,11 +1020,14 @@ def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> None:
                 timeout=15,
             ).raise_for_status()
         except Exception as exc:
+            all_sent = False
             print(f"[ERROR] ntfy list notification {k}/{len(chunks)} failed: {exc}")
         time.sleep(1)
+    return all_sent
 
 
-def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int) -> None:
+def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int) -> bool:
+    """Show the full list (log, Actions summary page, phone). True if the phone notifications all went out."""
     entries: list[tuple[str, str, str]] = []
     for url, evaluation in sorted(findings, key=lambda f: (host_of(f[0]), f[0])):
         for item in evaluation.matches:
@@ -1034,7 +1039,7 @@ def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int
     if failed:
         print(f"[ALL] WARNING: {failed} page(s) could not be checked, so the list may be incomplete.")
     write_step_summary(entries, failed)
-    send_ntfy_list(entries, failed)
+    return send_ntfy_list(entries, failed)
 
 
 async def main() -> None:
@@ -1042,9 +1047,11 @@ async def main() -> None:
     if not api_key:
         raise RuntimeError("Missing GEMINI_API_KEY environment variable.")
 
-    # Show-all mode: list every clinic that is currently available, including ones you
-    # were already told about. Turn it on with the workflow's "show_all" option
-    # (or run `python monitor.py --all`). It ignores the memory and does not change it.
+    # Show-all mode = a reset. It wipes the seen-listings memory, re-checks every page as if
+    # this were the first run, lists every clinic that is currently available, and then
+    # rebuilds the memory (the clinics just listed count as already shown, so only NEW
+    # listings alert afterwards). Turn it on with the workflow's "show_all" option
+    # (or run `python monitor.py --all`).
     show_all = os.environ.get("SHOW_ALL", "").strip().lower() in ("1", "true", "yes") or "--all" in sys.argv[1:]
 
     client = genai.Client(api_key=api_key)
@@ -1053,7 +1060,8 @@ async def main() -> None:
 
     if show_all:
         seen: dict = {}
-        print("[ALL] Show-all mode: every listing is re-checked. The memory is ignored and left unchanged.")
+        print("[ALL] Show-all mode: the seen-listings memory is cleared and rebuilt from scratch, "
+              "as if this were the first run.")
     else:
         seen = load_seen()
         print(f"[MEMORY] {len(seen)} page(s) remembered from earlier runs.")
@@ -1110,7 +1118,13 @@ async def main() -> None:
                 findings.append((url, evaluation))
 
         if show_all:
-            report_all_available(findings, failed)
+            shown = report_all_available(findings, failed)
+            if shown:  # the whole list reached your phone: these clinics now count as already shown
+                for url, _evaluation in findings:
+                    seen[url]["alerted"] = True
+                    seen[url]["pending"] = False
+            else:
+                print("[ALL] Some list notifications failed to send; those clinics stay queued for the next run.")
         elif findings:
             sent = send_ntfy_alert(findings)
             for url in sent:
@@ -1123,11 +1137,8 @@ async def main() -> None:
         print(f"[MEMORY] Skipped {skipped_known} already-handled page(s) and {skipped_sold} sold/LOI page(s); "
               f"evaluated {evaluated}.")
     finally:
-        if show_all:
-            print("[ALL] Memory file left unchanged.")
-        else:
-            save_seen(prune_seen(seen, today))
-            print(f"[MEMORY] Saved {SEEN_FILE.name}.")
+        save_seen(prune_seen(seen, today))
+        print(f"[MEMORY] Saved {SEEN_FILE.name}.")
 
 
 if __name__ == "__main__":
