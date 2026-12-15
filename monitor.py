@@ -5,9 +5,11 @@ import re
 import time
 from collections import deque
 from datetime import date, timedelta
+from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import List
-from urllib.parse import urldefrag, urlparse
+from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
 import requests
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
@@ -18,38 +20,65 @@ from pydantic import BaseModel, Field
 # ---- Sites to monitor --------------------------------------------------------
 # Each site can have its own settings. Only "url" is required.
 #
+# Crawling
 #   url                    page to start from
 #   link_must_contain      only follow links whose URL contains one of these
 #                          strings ([] = follow every same-site link)
 #   link_must_not_contain  never follow links containing these strings
+#   link_exclude_regex     never follow links matching any of these regexes
 #   max_depth              clicks deep from the start page (default 2)
 #   max_pages              cap on pages crawled for this site (default 30)
-#   evaluate_start_page    send the start page itself to Gemini (default True)
 #   browser_steps          things to do on the START page before reading it, e.g.
 #                          {"select_option": "Ontario", "click_text": "Go",
 #                           "wait_for_link": "detail.aspx"}
 #                          (pick a dropdown choice, click a button by its text,
 #                          then wait until MORE links containing that text appear
-#                          than were on the page before the click)
-#   row_keywords           only follow links found on lines of the page that
-#                          contain one of these words (used for job-board style
-#                          tables where most rows are not practices for sale)
+#                          than were on the page before the click; links that were
+#                          already there are NOT followed)
+#   row_cell_equals        on a start page that is a table, only follow links from
+#                          rows where one cell is exactly this text
+#
+# Which pages are sent to Gemini
+#   evaluate_url_regex     only pages whose URL matches this regex are evaluated
+#                          (listing pages, not menus or result lists). The other
+#                          pages are still crawled to find links.
+#   evaluate_start_page    when there is no evaluate_url_regex: also evaluate the
+#                          start page (default True)
+#
+# Sold / conditionally sold / signed LOI filters (checked BEFORE Gemini is used)
+#   skip_if_h1_matches     skip a page when its main heading matches this regex
+#   skip_if_status_label   True = skip a page when the first "Status: ..." text on
+#                          it says Sold or Conditionally Sold
+#   status_image_suffix    the listing's status banner is an image whose file name
+#                          ends with this text; the status is read from the file
+#                          name and, if needed, from the picture itself
 SITES: List[dict] = [
     {
+        # Status (Active / Conditionally Sold / Sold) is in the 1024x628.png image.
         "url": "https://www.ppsales.com/listings/?jsf=epro-posts&tax=province:9",
         "link_must_contain": ["/listings/"],
-        "max_pages": 40,
+        # the menu's plain "Listings" link shows every province, so never follow it
+        "link_exclude_regex": [r"^https?://[^/]+/listings/?(\?.*)?$"],
+        "evaluate_url_regex": r"/listings/ref-",
+        "status_image_suffix": "1024x628.png",
+        "max_pages": 60,
     },
     {
+        # Status "(Signed LOI)", "(Conditionally Sold)" or "(Sold)" is in the page title.
         "url": "https://tierthree.ca/listings/?filters=%5B%5B%22practice-type%22%2C%2217360%22%5D%2C%5B%22province%22%2C%2217359%22%5D%5D",
         "link_must_contain": ["/listings/"],
         "link_must_not_contain": ["/fr/"],  # skip the French duplicate pages
-        "max_pages": 40,
+        "evaluate_url_regex": r"/listings/[a-z]+\d+/?$",
+        "skip_if_h1_matches": r"\b(?:signed\s+loi|conditionally\s+sold|sold)\b",
+        "max_pages": 60,
     },
     {
+        # Listing pages look like roicorp.com/listings/5316/ and show "Status: ...".
         "url": "https://roicorp.com/practices-for-sale/dental/?listing_practice_type=0&listing_location=103",
-        "link_must_contain": ["/practices-for-sale/"],  # unverified guess
-        "max_pages": 30,
+        "link_must_contain": ["/listings/"],
+        "evaluate_url_regex": r"/listings/\d+",
+        "skip_if_status_label": True,
+        "max_pages": 40,
     },
     {
         "url": "https://listings.heapsanddoyle.com/?submit=1&province=ON&city&status&practice&revenue#results",
@@ -60,10 +89,11 @@ SITES: List[dict] = [
     {
         "url": "https://practice4sale.ca/practice-for-sale.aspx",
         "link_must_contain": ["detail.aspx"],
+        "evaluate_url_regex": r"detail\.aspx",
         "browser_steps": {
-            "select_option": "Ontario",   # dropdown choice
-            "click_text": "Go",           # button to press afterwards
-            "wait_for_link": "detail.aspx",  # wait until new detail links appear (not the chiropractic ones already there)
+            "select_option": "Ontario",      # dropdown choice
+            "click_text": "Go",              # button to press afterwards
+            "wait_for_link": "detail.aspx",  # wait until new detail links appear
         },
         "max_depth": 1,  # start page (after Go) -> detail pages
         "max_pages": 30,
@@ -71,16 +101,18 @@ SITES: List[dict] = [
     {
         "url": "https://practiceops.dentistry.utoronto.ca/",
         "link_must_contain": ["/listing/"],
-        "row_keywords": ["Practice for sale"],  # skip the ~250 job ads
-        "evaluate_start_page": False,  # 292-row table is too long to judge in one go
+        "row_cell_equals": "Practice for sale",  # skip job ads, leases, office space...
+        "evaluate_url_regex": r"/listing/\d+",
         "max_depth": 1,
-        "max_pages": 60,
+        "max_pages": 80,
     },
 ]
 
 CRITERIA = """
 Find any items, listings, announcements, or updates that meet ALL of these conditions:
 - It is a dental practice or clinic FOR SALE (not a job ad, lease, or office-space notice).
+- It is still available: ignore any listing whose status or title says Sold, Conditionally
+  Sold, or Signed LOI.
 - It is located within about 50 km (straight line) of North York, Toronto. Qualifying cities:
   Toronto (all districts, including North York, Scarborough, Etobicoke, East York), Vaughan
   (Woodbridge, Concord, Maple, Thornhill), Richmond Hill, Markham (Unionville), Mississauga,
@@ -133,6 +165,12 @@ class PageEvaluation(BaseModel):
     matches: List[MatchItem] = Field(default_factory=list)
 
 
+class ImageStatus(BaseModel):
+    status: str = Field(
+        description="What the status banner in the image says: active, conditionally_sold, sold, or unknown"
+    )
+
+
 def normalize_url(url: str) -> str:
     """Drop #fragments so the same page isn't crawled twice."""
     return urldefrag(url.strip())[0]
@@ -143,48 +181,307 @@ def host_of(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def should_follow(link_url: str, start_host: str, site: dict) -> bool:
-    parsed = urlparse(link_url)
-    if parsed.scheme not in ("http", "https"):
-        return False
-    if host_of(link_url) != start_host:
-        return False  # stay on the same website
-    lowered = link_url.lower()
-    if parsed.path.lower().endswith(SKIP_EXTENSIONS):
-        return False
-    blocked = GLOBAL_LINK_MUST_NOT_CONTAIN + site.get("link_must_not_contain", [])
-    if any(bad in lowered for bad in blocked):
-        return False
-    must = site.get("link_must_contain", [])
-    if must and not any(good in lowered for good in must):
-        return False
-    return True
+# ---- Reading the raw HTML of a page ------------------------------------------
+# crawl4ai's markdown drops short text (like "Status: Sold"), so status checks and
+# link discovery use the page's raw HTML instead.
+
+def _clean(text: str) -> str:
+    return " ".join(unescape(text).split())
 
 
-def links_from_rows(markdown: str, keywords: List[str]) -> List[str]:
-    """Pull links only from lines of the page that mention one of the keywords."""
-    wanted = [k.lower() for k in keywords]
-    found: List[str] = []
-    for line in markdown.splitlines():
-        if any(k in line.lower() for k in wanted):
-            found.extend(re.findall(r"\((https?://[^)\s]+)\)", line))
-    return found
+class PageParser(HTMLParser):
+    """Collects links (with the images inside them), images, <h1> headings,
+    table rows and the visible text of one page."""
+
+    SKIP_TAGS = {"script", "style", "noscript", "template"}
+
+    def __init__(self, base_url: str):
+        super().__init__(convert_charrefs=True)
+        self.base_url = base_url
+        self.anchors: list[tuple[str, list[str]]] = []  # (link, [image urls inside it])
+        self.imgs: list[str] = []
+        self.h1: list[str] = []
+        self.rows: list[tuple[list[str], list[str]]] = []  # (cell texts, links in row)
+        self._text: list[str] = []
+        self._skip = 0
+        self._a: dict | None = None
+        self._h1: list[str] | None = None
+        self._row: dict | None = None
+        self._cell: list[str] | None = None
+
+    @property
+    def text(self) -> str:
+        return _clean(" ".join(self._text))
+
+    def _abs(self, value: str | None) -> str | None:
+        value = (value or "").strip().replace("\\/", "/")
+        if not value or value.startswith(("data:", "javascript:", "mailto:", "tel:", "#")):
+            return None
+        return urljoin(self.base_url, value)
+
+    def _close_row(self) -> None:
+        if self._row is not None:
+            self.rows.append((self._row["cells"], self._row["hrefs"]))
+        self._row = None
+        self._cell = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in self.SKIP_TAGS:
+            self._skip += 1
+            return
+        if tag == "a":
+            href = self._abs(attrs.get("href"))
+            self._a = {"href": href, "imgs": []}
+            if href and self._row is not None:
+                self._row["hrefs"].append(href)
+        elif tag == "img":
+            urls = []
+            for key in ("src", "data-src", "data-lazy-src", "data-original", "data-lazy"):
+                u = self._abs(attrs.get(key))
+                if u:
+                    urls.append(u)
+            for key in ("srcset", "data-srcset", "data-lazy-srcset"):
+                for part in (attrs.get(key) or "").split(","):
+                    token = part.strip().split(" ")[0] if part.strip() else ""
+                    u = self._abs(token)
+                    if u:
+                        urls.append(u)
+            for u in urls:
+                if u not in self.imgs:
+                    self.imgs.append(u)
+                if self._a is not None and u not in self._a["imgs"]:
+                    self._a["imgs"].append(u)
+        elif tag == "h1":
+            self._h1 = []
+        elif tag == "tr":
+            self._close_row()
+            self._row = {"cells": [], "hrefs": []}
+        elif tag in ("td", "th") and self._row is not None:
+            self._cell = []
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP_TAGS:
+            if self._skip:
+                self._skip -= 1
+            return
+        if tag == "a":
+            if self._a is not None and self._a["href"]:
+                self.anchors.append((self._a["href"], self._a["imgs"]))
+            self._a = None
+        elif tag == "h1":
+            if self._h1 is not None:
+                text = _clean(" ".join(self._h1))
+                if text:
+                    self.h1.append(text)
+            self._h1 = None
+        elif tag in ("td", "th"):
+            if self._cell is not None and self._row is not None:
+                self._row["cells"].append(_clean(" ".join(self._cell)))
+            self._cell = None
+        elif tag == "tr":
+            self._close_row()
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        text = data.strip()
+        if not text:
+            return
+        self._text.append(text)
+        if self._h1 is not None:
+            self._h1.append(text)
+        if self._cell is not None:
+            self._cell.append(text)
 
 
-def candidate_links(result, site: dict) -> List[str]:
-    """Links on a crawled page that we might follow."""
-    if site.get("row_keywords"):
-        return links_from_rows(str(result.markdown), site["row_keywords"])
-    hrefs = []
-    for link in (result.links or {}).get("internal", []):
-        href = link.get("href") if isinstance(link, dict) else None
-        if href:
-            hrefs.append(href)
-    return hrefs
+def parse_page(html: str, base_url: str) -> PageParser:
+    parser = PageParser(base_url)
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception as exc:  # malformed HTML: keep whatever was collected
+        print(f"[WARN] HTML parsing problem on {base_url}: {exc}")
+    parser._close_row()
+    return parser
+
+
+# ---- Sold / conditionally sold / signed LOI checks ---------------------------
+
+SOLD_WORDS_RE = re.compile(r"\b(?:conditionally\s+sold|sold)\b", re.I)
+ACTIVE_WORD_RE = re.compile(r"\bactive\b", re.I)
+STATUS_LABEL_RE = re.compile(r"\bstatus\s*[:：]\s*([A-Za-z][A-Za-z\- ]{0,40})", re.I)
+SOLD_START_RE = re.compile(r"(?:conditionally\s+sold|sold)\b", re.I)
+
+
+def image_file_words(image_url: str) -> str:
+    """'.../Ref.-1492-CONDITIONALLY-SOLD-1024x628.png' -> 'Ref 1492 CONDITIONALLY SOLD 1024x628 png'"""
+    name = unquote(urlparse(image_url).path.rsplit("/", 1)[-1])
+    return re.sub(r"[-_.+\s]+", " ", name).strip()
+
+
+def filename_says_sold(image_url: str) -> bool:
+    return bool(SOLD_WORDS_RE.search(image_file_words(image_url)))
+
+
+def filename_says_active(image_url: str) -> bool:
+    return bool(ACTIVE_WORD_RE.search(image_file_words(image_url)))
+
+
+def find_status_image(site: dict, parsed: PageParser, html: str) -> str | None:
+    """The listing's status banner: the first image whose file name ends with the
+    site's status_image_suffix."""
+    suffix = (site.get("status_image_suffix") or "").lower()
+    if not suffix:
+        return None
+    for img in parsed.imgs:
+        if urlparse(img).path.lower().endswith(suffix):
+            return img
+    for match in re.finditer(r"""https?:[^\s"'<>()]*?""" + re.escape(suffix), (html or "").replace("\\/", "/"), re.I):
+        return match.group(0)
+    return None
+
+
+def detect_skip_reason(site: dict, markdown: str, parsed: PageParser) -> str | None:
+    """Reasons to drop a page without asking Gemini (None = keep it)."""
+    pattern = site.get("skip_if_h1_matches")
+    if pattern:
+        headings = list(parsed.h1)
+        if not headings:
+            headings = [line[2:].strip() for line in markdown.splitlines() if line.startswith("# ")][:1]
+        regex = re.compile(pattern, re.I)
+        for heading in headings:
+            match = regex.search(heading)
+            if match:
+                return f"title says '{match.group(0)}'"
+
+    if site.get("skip_if_status_label"):
+        text = parsed.text or re.sub(r"[*_`]+", "", markdown)
+        match = STATUS_LABEL_RE.search(text)  # first "Status: ..." on the page
+        if match and SOLD_START_RE.match(match.group(1).strip()):
+            return f"Status: {match.group(1).strip()}"
+    return None
+
+
+# ---- Browser steps (pick a dropdown option, press a button) ------------------
+# Used for practice4sale.ca, where listings only appear after choosing a province
+# and pressing "Go". Runs inside crawl4ai just before it reads the page.
+
+STEP_STATE: dict = {"installed": False, "steps": None, "baseline": None}
+
+JS_SELECT_OPTION = """
+(want) => {
+  want = want.trim().toLowerCase();
+  const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const found = [];
+  for (const sel of document.querySelectorAll('select')) {
+    const opts = [...sel.options];
+    const opt = opts.find(o => o.text.trim().toLowerCase() === want)
+             || opts.find(o => o.text.trim().toLowerCase().includes(want));
+    if (opt) found.push([sel, opt]);
+  }
+  const pick = found.find(([s]) => visible(s)) || found[0];
+  if (!pick) return false;
+  pick[0].value = pick[1].value;
+  pick[1].selected = true;
+  return true;
+}
+"""
+
+JS_TAG_BUTTON = """
+(want) => {
+  want = want.trim().toLowerCase();
+  document.querySelectorAll('[data-crawl-click]').forEach(e => e.removeAttribute('data-crawl-click'));
+  const labels = e => [
+    e.value, e.innerText, e.textContent, e.alt, e.title,
+    e.getAttribute && e.getAttribute('aria-label'),
+    ...[...(e.querySelectorAll ? e.querySelectorAll('img') : [])].map(i => i.alt),
+  ].filter(Boolean).map(x => String(x).trim().toLowerCase());
+  const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const matches = [...document.querySelectorAll(
+    'button, input[type=submit], input[type=button], input[type=image], a'
+  )].filter(e => labels(e).includes(want));
+  const pick = matches.find(visible) || matches[0];
+  if (!pick) return false;
+  pick.setAttribute('data-crawl-click', '1');
+  return true;
+}
+"""
+
+JS_DISPATCH_CHANGE = """
+() => {
+  for (const sel of document.querySelectorAll('select')) {
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+"""
+
+
+async def run_browser_steps(page, steps: dict) -> None:
+    link = steps.get("wait_for_link") or ""
+    css = f'a[href*="{link}"]' if link else None
+
+    baseline: list[str] = []
+    if css:
+        baseline = await page.eval_on_selector_all(css, "els => els.map(e => e.href)")
+    STEP_STATE["baseline"] = baseline
+
+    chosen = False
+    option = steps.get("select_option")
+    if option:
+        chosen = bool(await page.evaluate(JS_SELECT_OPTION, option))
+
+    clicked = False
+    button = steps.get("click_text")
+    if button:
+        tagged = bool(await page.evaluate(JS_TAG_BUTTON, button))
+        if tagged:
+            await page.locator("[data-crawl-click='1']").first.click(timeout=10000)
+            clicked = True
+        elif chosen:
+            await page.evaluate(JS_DISPATCH_CHANGE)  # no button found: try the dropdown's own change event
+
+    try:
+        await page.wait_for_load_state("domcontentloaded", timeout=15000)
+    except Exception:
+        pass
+
+    arrived = None
+    if css:
+        try:
+            await page.wait_for_function(
+                "([css, n]) => document.querySelectorAll(css).length > n",
+                arg=[css, len(baseline)],
+                timeout=30000,
+            )
+            arrived = True
+        except Exception:
+            arrived = False
+    try:
+        await page.wait_for_load_state("networkidle", timeout=10000)
+    except Exception:
+        pass
+    after = await page.locator(css).count() if css else 0
+    print(
+        f"[STEPS] option '{option}' chosen={chosen}, button '{button}' clicked={clicked}, "
+        f"'{link}' links before={len(baseline)} after={after}, new links appeared={arrived}"
+    )
+
+
+async def browser_steps_hook(page, context=None, **kwargs):
+    """crawl4ai hook (runs just before the page's HTML is read)."""
+    steps = STEP_STATE.get("steps")
+    if steps:
+        try:
+            await run_browser_steps(page, steps)
+        except Exception as exc:
+            print(f"[STEPS] ERROR while running browser steps: {exc}")
+    return page
 
 
 def build_start_page_actions(steps: dict) -> tuple[list[str], str | None]:
-    """Turn a site's browser_steps into crawl4ai (js_code, wait_for) values.
+    """Fallback if crawl4ai hooks are unavailable: the same steps as plain JavaScript
+    plus a wait condition, passed through CrawlerRunConfig(js_code=..., wait_for=...).
 
     The wait condition is "more links containing `wait_for_link` than there were
     before we clicked anything", so links that were already on the page (for
@@ -201,39 +498,39 @@ def build_start_page_actions(steps: dict) -> tuple[list[str], str | None]:
   const wantButton = {button}.trim().toLowerCase();
   const linkSelector = {link_selector};
 
-  // Remember how many result links exist now; sessionStorage survives a page reload.
   try {{
     if (linkSelector) {{
       sessionStorage.setItem('__crawl_baseline', String(document.querySelectorAll(linkSelector).length));
     }}
   }} catch (e) {{}}
 
+  const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
   let chosenSelect = null;
   if (wantOption) {{
+    const found = [];
     for (const sel of document.querySelectorAll('select')) {{
-      const opt = [...sel.options].find(o => o.text.trim().toLowerCase() === wantOption)
-               || [...sel.options].find(o => o.text.trim().toLowerCase().includes(wantOption));
-      if (opt) {{ sel.value = opt.value; opt.selected = true; chosenSelect = sel; break; }}
+      const opts = [...sel.options];
+      const opt = opts.find(o => o.text.trim().toLowerCase() === wantOption)
+               || opts.find(o => o.text.trim().toLowerCase().includes(wantOption));
+      if (opt) found.push([sel, opt]);
     }}
+    const pick = found.find(([s]) => visible(s)) || found[0];
+    if (pick) {{ pick[0].value = pick[1].value; pick[1].selected = true; chosenSelect = pick[0]; }}
   }}
 
   if (wantButton) {{
-    // A button's label may be its text, value, alt text (image buttons), title or aria-label.
     const labels = e => [
       e.value, e.innerText, e.textContent, e.alt, e.title,
       e.getAttribute && e.getAttribute('aria-label'),
       ...[...(e.querySelectorAll ? e.querySelectorAll('img') : [])].map(i => i.alt),
     ].filter(Boolean).map(x => String(x).trim().toLowerCase());
-
-    const btn = [...document.querySelectorAll(
+    const matches = [...document.querySelectorAll(
       'button, input[type=submit], input[type=button], input[type=image], a'
-    )].find(e => labels(e).includes(wantButton));
-
+    )].filter(e => labels(e).includes(wantButton));
+    const btn = matches.find(visible) || matches[0];
     if (btn) {{
-      // Click on a short delay so this script finishes before any page reload starts.
       setTimeout(() => btn.click(), 100);
     }} else if (chosenSelect) {{
-      // No button found: some pages react to the dropdown change by itself.
       chosenSelect.dispatchEvent(new Event('change', {{ bubbles: true }}));
     }}
   }}
@@ -250,33 +547,111 @@ def build_start_page_actions(steps: dict) -> tuple[list[str], str | None]:
     return [js], wait_for
 
 
+# ---- Choosing which links to follow ------------------------------------------
+
+def should_follow(link_url: str, start_host: str, site: dict) -> bool:
+    parsed = urlparse(link_url)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if host_of(link_url) != start_host:
+        return False  # stay on the same website
+    lowered = link_url.lower()
+    if parsed.path.lower().endswith(SKIP_EXTENSIONS):
+        return False
+    blocked = GLOBAL_LINK_MUST_NOT_CONTAIN + site.get("link_must_not_contain", [])
+    if any(bad in lowered for bad in blocked):
+        return False
+    if any(re.search(rx, link_url, re.I) for rx in site.get("link_exclude_regex", [])):
+        return False
+    must = site.get("link_must_contain", [])
+    if must and not any(good in lowered for good in must):
+        return False
+    return True
+
+
+def links_from_rows(markdown: str, keywords: List[str]) -> List[str]:
+    """Fallback: pull links only from lines of the page that mention a keyword."""
+    wanted = [k.lower() for k in keywords]
+    found: List[str] = []
+    for line in markdown.splitlines():
+        if any(k in line.lower() for k in wanted):
+            found.extend(re.findall(r"\((https?://[^)\s]+)\)", line))
+    return found
+
+
+def candidate_links(result, site: dict, parsed: PageParser, markdown: str) -> List[str]:
+    """Links on a crawled page that we might follow (in page order, no repeats)."""
+    wanted_cell = (site.get("row_cell_equals") or "").strip().lower()
+    if wanted_cell:
+        if parsed.rows:
+            hrefs: List[str] = []
+            for cells, row_hrefs in parsed.rows:
+                if any(c.strip().lower() == wanted_cell for c in cells):
+                    hrefs.extend(row_hrefs)
+            return list(dict.fromkeys(hrefs))
+        return list(dict.fromkeys(links_from_rows(markdown, [wanted_cell])))
+
+    hrefs = []
+    for link in (getattr(result, "links", None) or {}).get("internal", []):
+        href = link.get("href") if isinstance(link, dict) else None
+        if href:
+            hrefs.append(href)
+    hrefs.extend(href for href, _imgs in parsed.anchors)
+    return list(dict.fromkeys(hrefs))
+
+
+# ---- The crawl ---------------------------------------------------------------
+
 async def crawl_site(
     crawler: AsyncWebCrawler,
     site: dict,
     run_cfg: CrawlerRunConfig,
     start_cfg: CrawlerRunConfig | None = None,
-) -> dict[str, str]:
-    """Breadth-first crawl: start page, then its links, then their links, etc."""
+) -> dict[str, dict]:
+    """Breadth-first crawl: start page, then its links, then their links, etc.
+
+    Returns {url: {"content", "site", "skip_reason", "status_image"}} for the pages
+    that should be evaluated.
+    """
     start_url = normalize_url(site["url"])
     start_host = host_of(start_url)
     max_depth = site.get("max_depth", DEFAULT_MAX_DEPTH)
     max_pages = site.get("max_pages", DEFAULT_MAX_PAGES)
+    eval_regex = re.compile(site["evaluate_url_regex"], re.I) if site.get("evaluate_url_regex") else None
     evaluate_start = site.get("evaluate_start_page", True)
 
-    pages: dict[str, str] = {}
+    pages: dict[str, dict] = {}
     crawled = 0
     seen: set[str] = {start_url}
+    blocked: set[str] = set()  # listings already known to be sold (from a status image)
     queue: deque[tuple[str, int]] = deque([(start_url, 0)])
 
     while queue and crawled < max_pages:
         url, depth = queue.popleft()
+        if depth > 0 and url in blocked:
+            continue
+
+        steps = site.get("browser_steps") if depth == 0 else None
+        STEP_STATE["steps"] = steps if (steps and STEP_STATE["installed"]) else None
+        STEP_STATE["baseline"] = None
         try:
             # Browser steps (dropdown + button) apply to the start page only.
-            cfg = start_cfg if (depth == 0 and start_cfg) else run_cfg
+            if depth == 0 and start_cfg and not STEP_STATE["steps"]:
+                cfg = start_cfg  # hook not available: use the JavaScript version of the steps
+            else:
+                cfg = run_cfg
             result = await crawler.arun(url=url, config=cfg)
+
+            if steps and STEP_STATE["steps"] and STEP_STATE["baseline"] is None and start_cfg:
+                # The hook was installed but never ran: redo the start page with the JS version.
+                print(f"[WARN] {start_host}: browser-steps hook did not run; retrying with the JavaScript version.")
+                STEP_STATE["steps"] = None
+                result = await crawler.arun(url=url, config=start_cfg)
         except Exception as exc:
             print(f"[ERROR] Exception crawling {url}: {exc}")
             continue
+        finally:
+            STEP_STATE["steps"] = None
 
         if not (result.success and result.markdown):
             print(f"[WARN] Failed to crawl {url}: {result.error_message}")
@@ -284,16 +659,40 @@ async def crawl_site(
 
         crawled += 1
         print(f"[CRAWL] depth={depth} {url}")
-        if depth > 0 or evaluate_start:
-            pages[url] = str(result.markdown)[:25000]
+        markdown = str(result.markdown)
+        html = getattr(result, "html", "") or ""
+        parsed = parse_page(html, url)
+
+        # Listing cards whose status image says Sold / Conditionally Sold: don't open them.
+        if site.get("status_image_suffix"):
+            suffix = site["status_image_suffix"].lower()
+            for href, imgs in parsed.anchors:
+                for img in imgs:
+                    if urlparse(img).path.lower().endswith(suffix) and filename_says_sold(img):
+                        blocked.add(normalize_url(href))
+
+        should_evaluate = bool(eval_regex.search(url)) if eval_regex else (depth > 0 or evaluate_start)
+        if should_evaluate:
+            pages[url] = {
+                "content": markdown[:25000],
+                "site": site,
+                "skip_reason": detect_skip_reason(site, markdown, parsed),
+                "status_image": find_status_image(site, parsed, html),
+            }
 
         if depth >= max_depth:
             continue
 
+        # Links that were already on the page before the browser steps ran belong to
+        # something else (for example another tab's listings), so leave them out.
+        already_there = {normalize_url(u) for u in (STEP_STATE["baseline"] or [])} if depth == 0 else set()
+
         queued = 0
-        for href in candidate_links(result, site):
+        for href in candidate_links(result, site, parsed, markdown):
             href = normalize_url(href)
-            if href in seen or not should_follow(href, start_host, site):
+            if href in seen or href in blocked or href in already_there:
+                continue
+            if not should_follow(href, start_host, site):
                 continue
             seen.add(href)
             queue.append((href, depth + 1))
@@ -302,22 +701,32 @@ async def crawl_site(
             print(f"[CRAWL] {start_host}: start page gave {queued} link(s) to follow.")
 
     print(f"[CRAWL] {start_host}: crawled {crawled} page(s), {len(pages)} to evaluate.")
+    if crawled > 1 and eval_regex and not pages:
+        print(f"[WARN] {start_host}: no crawled page matched evaluate_url_regex "
+              f"{site['evaluate_url_regex']!r}; check that pattern.")
     return pages
 
 
-async def fetch_pages(sites: List[dict]) -> dict[str, str]:
+async def fetch_pages(sites: List[dict]) -> dict[str, dict]:
     browser_cfg = BrowserConfig(headless=True, verbose=False)
     cfg_kwargs = dict(
         cache_mode=CacheMode.BYPASS,
-        word_count_threshold=20,
+        word_count_threshold=1,  # keep short lines such as "Status: Sold"
         delay_before_return_html=2.0,  # give JS-rendered listings time to load
     )
     if RESPECT_ROBOTS_TXT:
         cfg_kwargs["check_robots_txt"] = True
     run_cfg = CrawlerRunConfig(**cfg_kwargs)
 
-    pages: dict[str, str] = {}
+    pages: dict[str, dict] = {}
     async with AsyncWebCrawler(config=browser_cfg) as crawler:
+        STEP_STATE["installed"] = False
+        try:
+            crawler.crawler_strategy.set_hook("before_retrieve_html", browser_steps_hook)
+            STEP_STATE["installed"] = True
+        except Exception as exc:
+            print(f"[WARN] Could not install the browser-steps hook ({exc}); using the JavaScript fallback.")
+
         for site in sites:
             start_cfg = None
             if site.get("browser_steps"):
@@ -492,16 +901,66 @@ def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> list[str]:
     return sent
 
 
-def evaluate_with_retry(client: genai.Client, url: str, content: str) -> PageEvaluation | None:
-    """Evaluate one page; retry once after a pause (rate limits), else give up on it."""
+def _with_retry(label: str, fn):
+    """Run fn(); on failure wait and try once more. Returns None if both attempts fail."""
     for attempt in (1, 2):
         try:
-            return evaluate_page_with_gemini(client, url, content)
+            return fn()
         except Exception as exc:
-            print(f"[ERROR] Gemini attempt {attempt} failed for {url}: {exc}")
+            print(f"[ERROR] {label}: attempt {attempt} failed: {exc}")
             if attempt == 1:
                 time.sleep(GEMINI_RETRY_WAIT_SECONDS)
     return None
+
+
+def evaluate_with_retry(client: genai.Client, url: str, content: str) -> PageEvaluation | None:
+    """Evaluate one page; retry once after a pause (rate limits), else give up on it."""
+    return _with_retry(f"Gemini evaluation of {url}", lambda: evaluate_page_with_gemini(client, url, content))
+
+
+def _read_status_image(client: genai.Client, image_url: str) -> bool:
+    """Download a listing's status banner and ask Gemini what it says.
+    True = Sold or Conditionally Sold, False = anything else."""
+    resp = requests.get(image_url, timeout=25, headers={"User-Agent": "Mozilla/5.0"})
+    resp.raise_for_status()
+    data = resp.content
+    if not data or len(data) > 8_000_000:
+        raise RuntimeError(f"unusable image size ({len(data)} bytes)")
+    mime = (resp.headers.get("Content-Type") or "image/png").split(";")[0].strip()
+    if not mime.startswith("image/"):
+        mime = "image/png"
+
+    prompt = (
+        "This image is the photo/banner of a dental practice listing. It shows the listing's status, "
+        "which is one of: Active, Conditionally Sold, Sold. Report only what the image literally says. "
+        "Answer with status = active, conditionally_sold, sold, or unknown (if no status is visible)."
+    )
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=[types.Part.from_bytes(data=data, mime_type=mime), prompt],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ImageStatus,
+            temperature=0.0,
+        ),
+    )
+    result = response.parsed if isinstance(response.parsed, ImageStatus) else ImageStatus.model_validate_json(response.text)
+    status = result.status.strip().lower().replace(" ", "_").replace("-", "_")
+    print(f"[STATUS] image says '{status}': {image_url}")
+    return status in ("sold", "conditionally_sold")
+
+
+def status_image_says_sold(client: genai.Client, image_url: str) -> bool | None:
+    """True/False, or None if the image couldn't be read (then the page is retried next run)."""
+    return _with_retry(f"reading status image {image_url}", lambda: _read_status_image(client, image_url))
+
+
+def record_checked(seen: dict, url: str, today_iso: str, matched: bool) -> dict:
+    entry = seen.setdefault(url, {"first_seen": today_iso, "alerted": False})
+    entry["last_seen"] = today_iso
+    entry["last_checked"] = today_iso
+    entry["pending"] = bool(matched)  # True until the alert is really sent
+    return entry
 
 
 async def main() -> None:
@@ -525,22 +984,43 @@ async def main() -> None:
                 seen[url]["last_seen"] = today_iso
 
         findings: list[tuple[str, PageEvaluation]] = []
-        skipped = 0
-        for url, content in pages.items():
+        skipped_known = 0
+        skipped_sold = 0
+        evaluated = 0
+        for url, page in pages.items():
             if not needs_evaluation(seen.get(url), today):
-                skipped += 1
+                skipped_known += 1
                 continue
 
-            evaluation = evaluate_with_retry(client, url, content)
+            # 1) Is the listing sold / conditionally sold / signed LOI? (no Gemini text call needed)
+            reason = page.get("skip_reason")
+            image_url = page.get("status_image")
+            if not reason and image_url:
+                if filename_says_sold(image_url):
+                    reason = f"status image file name says sold ({image_file_words(image_url)})"
+                elif not filename_says_active(image_url):
+                    sold = status_image_says_sold(client, image_url)
+                    time.sleep(GEMINI_DELAY_SECONDS)
+                    if sold is None:
+                        print(f"[WARN] Could not read the status image for {url}; it will be retried next run.")
+                        continue
+                    if sold:
+                        reason = "status image says Sold or Conditionally Sold"
+            if reason:
+                print(f"[SKIP] {url}: {reason}")
+                record_checked(seen, url, today_iso, matched=False)
+                skipped_sold += 1
+                continue
+
+            # 2) Does it meet the criteria?
+            evaluation = evaluate_with_retry(client, url, page["content"])
             time.sleep(GEMINI_DELAY_SECONDS)
             if evaluation is None:
                 continue  # failed twice: leave it unrecorded so tomorrow retries it
-
-            entry = seen.setdefault(url, {"first_seen": today_iso, "alerted": False})
-            entry["last_seen"] = today_iso
-            entry["last_checked"] = today_iso
-            if evaluation.has_match and evaluation.matches:
-                entry["pending"] = True  # cleared once the alert is really sent
+            evaluated += 1
+            matched = bool(evaluation.has_match and evaluation.matches)
+            record_checked(seen, url, today_iso, matched=matched)
+            if matched:
                 findings.append((url, evaluation))
 
         if findings:
@@ -552,8 +1032,8 @@ async def main() -> None:
         else:
             print("No new matches found today. No alert sent.")
 
-        print(f"[MEMORY] Skipped {skipped} already-handled page(s); "
-              f"evaluated {len(pages) - skipped}.")
+        print(f"[MEMORY] Skipped {skipped_known} already-handled page(s) and {skipped_sold} sold/LOI page(s); "
+              f"evaluated {evaluated}.")
     finally:
         save_seen(prune_seen(seen, today))
         print(f"[MEMORY] Saved {SEEN_FILE.name}.")
