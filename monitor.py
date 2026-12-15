@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 import time
 from collections import deque
 from datetime import date, timedelta
@@ -963,17 +964,99 @@ def record_checked(seen: dict, url: str, today_iso: str, matched: bool) -> dict:
     return entry
 
 
+def _md(text: str) -> str:
+    """Escape characters that would break a Markdown line."""
+    return re.sub(r"([\\`*_{}\[\]<>#|])", r"\\\1", text)
+
+
+def write_step_summary(entries: list[tuple[str, str, str]], failed: int) -> None:
+    """Show the full list on the run's Summary page in GitHub Actions."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    lines = [f"# Available clinics ({date.today().isoformat()})", ""]
+    lines.append(f"{len(entries)} listing(s) currently meet your criteria.")
+    lines.append("")
+    for i, (title, details, url) in enumerate(entries, 1):
+        lines.append(f"{i}. **{_md(title)}** — {_md(details)} — [open listing]({url})")
+    if failed:
+        lines += ["", f"_{failed} page(s) could not be checked this time._"]
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> None:
+    """Send the full list as a few notifications, each small enough not to be cut off."""
+    topic = os.environ["NTFY_TOPIC"]
+    blocks = [f"{i}. {title}\n{details}\n{url}" for i, (title, details, url) in enumerate(entries, 1)]
+    if not blocks:
+        blocks = ["No clinics currently meet your criteria."]
+
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    size = 0
+    for block in blocks:
+        n = len(block.encode("utf-8")) + 2
+        if current and size + n > 3300:
+            chunks.append(current)
+            current, size = [], 0
+        current.append(block)
+        size += n
+    if current:
+        chunks.append(current)
+
+    for k, chunk in enumerate(chunks, 1):
+        body = "\n\n".join(chunk)
+        if failed and k == len(chunks):
+            body += f"\n\n({failed} page(s) could not be checked this time.)"
+        title = f"Available clinics ({k}/{len(chunks)})" if len(chunks) > 1 else "Available clinics"
+        try:
+            requests.post(
+                f"https://ntfy.sh/{topic}",
+                data=body.encode("utf-8"),
+                headers={"Title": title, "Priority": "default", "Tags": "mag"},
+                timeout=15,
+            ).raise_for_status()
+        except Exception as exc:
+            print(f"[ERROR] ntfy list notification {k}/{len(chunks)} failed: {exc}")
+        time.sleep(1)
+
+
+def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int) -> None:
+    entries: list[tuple[str, str, str]] = []
+    for url, evaluation in sorted(findings, key=lambda f: (host_of(f[0]), f[0])):
+        for item in evaluation.matches:
+            entries.append((_clip(item.title, 100), _clip(item.details, 160), url))
+
+    print(f"[ALL] {len(entries)} clinic(s) currently available that meet your criteria:")
+    for i, (title, details, url) in enumerate(entries, 1):
+        print(f"[ALL] {i}. {title} | {details} | {url}")
+    if failed:
+        print(f"[ALL] WARNING: {failed} page(s) could not be checked, so the list may be incomplete.")
+    write_step_summary(entries, failed)
+    send_ntfy_list(entries, failed)
+
+
 async def main() -> None:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("Missing GEMINI_API_KEY environment variable.")
 
+    # Show-all mode: list every clinic that is currently available, including ones you
+    # were already told about. Turn it on with the workflow's "show_all" option
+    # (or run `python monitor.py --all`). It ignores the memory and does not change it.
+    show_all = os.environ.get("SHOW_ALL", "").strip().lower() in ("1", "true", "yes") or "--all" in sys.argv[1:]
+
     client = genai.Client(api_key=api_key)
     today = date.today()
     today_iso = today.isoformat()
 
-    seen = load_seen()
-    print(f"[MEMORY] {len(seen)} page(s) remembered from earlier runs.")
+    if show_all:
+        seen: dict = {}
+        print("[ALL] Show-all mode: every listing is re-checked. The memory is ignored and left unchanged.")
+    else:
+        seen = load_seen()
+        print(f"[MEMORY] {len(seen)} page(s) remembered from earlier runs.")
 
     try:
         pages = await fetch_pages(SITES)
@@ -987,6 +1070,7 @@ async def main() -> None:
         skipped_known = 0
         skipped_sold = 0
         evaluated = 0
+        failed = 0
         for url, page in pages.items():
             if not needs_evaluation(seen.get(url), today):
                 skipped_known += 1
@@ -1002,6 +1086,7 @@ async def main() -> None:
                     sold = status_image_says_sold(client, image_url)
                     time.sleep(GEMINI_DELAY_SECONDS)
                     if sold is None:
+                        failed += 1
                         print(f"[WARN] Could not read the status image for {url}; it will be retried next run.")
                         continue
                     if sold:
@@ -1016,6 +1101,7 @@ async def main() -> None:
             evaluation = evaluate_with_retry(client, url, page["content"])
             time.sleep(GEMINI_DELAY_SECONDS)
             if evaluation is None:
+                failed += 1
                 continue  # failed twice: leave it unrecorded so tomorrow retries it
             evaluated += 1
             matched = bool(evaluation.has_match and evaluation.matches)
@@ -1023,7 +1109,9 @@ async def main() -> None:
             if matched:
                 findings.append((url, evaluation))
 
-        if findings:
+        if show_all:
+            report_all_available(findings, failed)
+        elif findings:
             sent = send_ntfy_alert(findings)
             for url in sent:
                 seen[url]["alerted"] = True
@@ -1035,8 +1123,11 @@ async def main() -> None:
         print(f"[MEMORY] Skipped {skipped_known} already-handled page(s) and {skipped_sold} sold/LOI page(s); "
               f"evaluated {evaluated}.")
     finally:
-        save_seen(prune_seen(seen, today))
-        print(f"[MEMORY] Saved {SEEN_FILE.name}.")
+        if show_all:
+            print("[ALL] Memory file left unchanged.")
+        else:
+            save_seen(prune_seen(seen, today))
+            print(f"[MEMORY] Saved {SEEN_FILE.name}.")
 
 
 if __name__ == "__main__":
