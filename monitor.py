@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -40,6 +41,8 @@ from pydantic import BaseModel, Field
 #                          rows where one cell is exactly this text
 #
 # Which pages are sent to Gemini
+#   criteria_profile       which criteria to apply: "location_only" = location + GP
+#                          practice, no operatory requirement (default: all criteria)
 #   evaluate_url_regex     only pages whose URL matches this regex are evaluated
 #                          (listing pages, not menus or result lists). The other
 #                          pages are still crawled to find links.
@@ -91,6 +94,7 @@ SITES: List[dict] = [
         "url": "https://practice4sale.ca/practice-for-sale.aspx",
         "link_must_contain": ["detail.aspx"],
         "evaluate_url_regex": r"detail\.aspx",
+        "criteria_profile": "location_only",  # these listings don't state an operatory count
         "browser_steps": {
             "select_option": "Ontario",      # dropdown choice
             "click_text": "Go",              # button to press afterwards
@@ -109,7 +113,7 @@ SITES: List[dict] = [
     },
 ]
 
-CRITERIA = """
+_CRITERIA_START = """
 Find any items, listings, announcements, or updates that meet ALL of these conditions:
 - It is a dental practice or clinic FOR SALE (not a job ad, lease, or office-space notice).
 - It is still available: ignore any listing whose status or title says Sold, Conditionally
@@ -124,10 +128,33 @@ Find any items, listings, announcements, or updates that meet ALL of these condi
   "Halton Region (Oakville/Milton/Halton Hills only)".
 - NOT qualifying: Burlington, Hamilton, Barrie, Orangeville, Georgina/Keswick, Innisfil,
   Bowmanville/Clarington, Niagara, Kitchener-Waterloo, London, Ottawa, and anything farther away.
-- It needs at least 4 operatories, and the operatory count must be stated on the page.
-- It needs to be a GP/general dentist practice (not orthodontic, endodontic, periodontal,
+"""
+_CRITERIA_OPERATORIES = """- It needs at least 4 operatories, and the operatory count must be stated on the page.
+"""
+_CRITERIA_GP = """- It needs to be a GP/general dentist practice (not orthodontic, endodontic, periodontal,
   denture, or hygiene-only).
 """
+
+# Default criteria: location + GP + at least 4 stated operatories.
+CRITERIA = _CRITERIA_START + _CRITERIA_OPERATORIES + _CRITERIA_GP
+
+# For sites whose listings don't state an operatory count (practice4sale.ca): location + GP only.
+CRITERIA_LOCATION_ONLY = _CRITERIA_START + _CRITERIA_GP + (
+    "- The number of operatories does NOT matter: never reject a listing because it states no\n"
+    "  operatory count or fewer than 4.\n"
+)
+
+# A site picks one with "criteria_profile": "<name>" (no entry = the default CRITERIA).
+CRITERIA_PROFILES = {"location_only": CRITERIA_LOCATION_ONLY}
+
+
+def criteria_for(site: dict) -> str:
+    return CRITERIA_PROFILES.get(site.get("criteria_profile"), CRITERIA)
+
+
+def criteria_fingerprint(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:10]
+
 
 MODEL_NAME = "gemini-3.5-flash-lite"
 
@@ -745,14 +772,16 @@ async def fetch_pages(sites: List[dict]) -> dict[str, dict]:
     return pages
 
 
-def evaluate_page_with_gemini(client: genai.Client, url: str, markdown_text: str) -> PageEvaluation:
+def evaluate_page_with_gemini(
+    client: genai.Client, url: str, markdown_text: str, criteria: str = CRITERIA
+) -> PageEvaluation:
     prompt = f"""
 You are a strict data filter. Evaluate the webpage content below against the user's criteria.
 The page may be a listings index or a single listing's detail page.
 Only set has_match=true if there is concrete evidence in the content matching the criteria.
 
 CRITERIA:
-{CRITERIA}
+{criteria}
 
 SOURCE URL:
 {url}
@@ -814,13 +843,15 @@ def _days_ago(iso_date: str | None, today: date) -> int | None:
         return None
 
 
-def needs_evaluation(entry: dict | None, today: date) -> bool:
+def needs_evaluation(entry: dict | None, today: date, fingerprint: str | None = None) -> bool:
     if not entry:
         return True  # never seen
     if entry.get("alerted"):
         return False  # already told you; never again
     if entry.get("pending"):
         return True  # matched earlier but the alert wasn't sent yet
+    if fingerprint is not None and entry.get("criteria") != fingerprint:
+        return True  # checked under different criteria (they were edited): check again
     age = _days_ago(entry.get("last_checked"), today)
     return age is None or age >= RECHECK_NON_MATCH_DAYS
 
@@ -914,9 +945,14 @@ def _with_retry(label: str, fn):
     return None
 
 
-def evaluate_with_retry(client: genai.Client, url: str, content: str) -> PageEvaluation | None:
+def evaluate_with_retry(
+    client: genai.Client, url: str, content: str, criteria: str = CRITERIA
+) -> PageEvaluation | None:
     """Evaluate one page; retry once after a pause (rate limits), else give up on it."""
-    return _with_retry(f"Gemini evaluation of {url}", lambda: evaluate_page_with_gemini(client, url, content))
+    return _with_retry(
+        f"Gemini evaluation of {url}",
+        lambda: evaluate_page_with_gemini(client, url, content, criteria),
+    )
 
 
 def _read_status_image(client: genai.Client, image_url: str) -> bool:
@@ -956,10 +992,12 @@ def status_image_says_sold(client: genai.Client, image_url: str) -> bool | None:
     return _with_retry(f"reading status image {image_url}", lambda: _read_status_image(client, image_url))
 
 
-def record_checked(seen: dict, url: str, today_iso: str, matched: bool) -> dict:
+def record_checked(seen: dict, url: str, today_iso: str, matched: bool, fingerprint: str | None = None) -> dict:
     entry = seen.setdefault(url, {"first_seen": today_iso, "alerted": False})
     entry["last_seen"] = today_iso
     entry["last_checked"] = today_iso
+    if fingerprint is not None:
+        entry["criteria"] = fingerprint  # which criteria this page was checked against
     entry["pending"] = bool(matched)  # True until the alert is really sent
     return entry
 
@@ -1080,7 +1118,9 @@ async def main() -> None:
         evaluated = 0
         failed = 0
         for url, page in pages.items():
-            if not needs_evaluation(seen.get(url), today):
+            criteria = criteria_for(page["site"])
+            fingerprint = criteria_fingerprint(criteria)
+            if not needs_evaluation(seen.get(url), today, fingerprint):
                 skipped_known += 1
                 continue
 
@@ -1101,19 +1141,19 @@ async def main() -> None:
                         reason = "status image says Sold or Conditionally Sold"
             if reason:
                 print(f"[SKIP] {url}: {reason}")
-                record_checked(seen, url, today_iso, matched=False)
+                record_checked(seen, url, today_iso, matched=False, fingerprint=fingerprint)
                 skipped_sold += 1
                 continue
 
             # 2) Does it meet the criteria?
-            evaluation = evaluate_with_retry(client, url, page["content"])
+            evaluation = evaluate_with_retry(client, url, page["content"], criteria)
             time.sleep(GEMINI_DELAY_SECONDS)
             if evaluation is None:
                 failed += 1
                 continue  # failed twice: leave it unrecorded so tomorrow retries it
             evaluated += 1
             matched = bool(evaluation.has_match and evaluation.matches)
-            record_checked(seen, url, today_iso, matched=matched)
+            record_checked(seen, url, today_iso, matched=matched, fingerprint=fingerprint)
             if matched:
                 findings.append((url, evaluation))
 
