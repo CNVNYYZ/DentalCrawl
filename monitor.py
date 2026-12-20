@@ -1,4 +1,5 @@
 import asyncio
+import csv
 import hashlib
 import json
 import os
@@ -10,7 +11,7 @@ from datetime import date, timedelta
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
 import requests
@@ -39,6 +40,8 @@ from pydantic import BaseModel, Field
 #                          already there are NOT followed)
 #   row_cell_equals        on a start page that is a table, only follow links from
 #                          rows where one cell is exactly this text
+#   wait_for_css           for pages that fill in their list with JavaScript: wait until
+#                          something matching this CSS selector exists before reading
 #
 # Which pages are sent to Gemini
 #   criteria_profile       which criteria to apply: "location_only" = location + GP
@@ -110,6 +113,16 @@ SITES: List[dict] = [
         "evaluate_url_regex": r"/listing/\d+",
         "max_depth": 1,
         "max_pages": 80,
+    },
+    {
+        # Ontario Dental Association Job & Ad Board, "Selling Practice" ads. The board is public
+        # (a login is only needed to POST ads); the list is filled in by JavaScript.
+        "url": "https://www.oda.ca/job-ad-board/?jobboard_type=selling-practice",
+        "link_must_contain": ["/job-ad-board/job/"],
+        "evaluate_url_regex": r"/job-ad-board/job/[^/?#]+",
+        "wait_for_css": "a[href*='/job-ad-board/job/']",
+        "max_depth": 1,
+        "max_pages": 60,
     },
 ]
 
@@ -763,6 +776,8 @@ async def fetch_pages(sites: List[dict]) -> dict[str, dict]:
                 if wait_for:
                     start_kwargs["wait_for"] = wait_for
                 start_cfg = CrawlerRunConfig(**start_kwargs)
+            elif site.get("wait_for_css"):
+                start_cfg = CrawlerRunConfig(**dict(cfg_kwargs, wait_for=f"css:{site['wait_for_css']}"))
             try:
                 pages.update(await crawl_site(crawler, site, run_cfg, start_cfg))
             except Exception as exc:
@@ -879,25 +894,35 @@ def _ascii(text: str) -> str:
     return text.encode("ascii", "ignore").decode("ascii").strip()
 
 
-def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]]) -> list[str]:
-    """Send one short notification per matching page, so none get cut off.
+def alert_body(url: str, evaluation: PageEvaluation, info: dict) -> str:
+    """Short phone notification: title, key numbers, top red flags, link."""
+    data = info.get(url) or {}
+    details = data.get("details")
+    first = evaluation.matches[0]
+    lines = [_clip(first.title, 100)]
+    lines.append(facts_line(details, data.get("score")) or _clip(first.details, 250))
+    flags = (_g(details, "red_flags") or [])[:2]
+    if flags:
+        lines.append("Flags: " + "; ".join(_clip(f, 70) for f in flags))
+    for item in evaluation.matches[1:3]:  # a page that lists several clinics
+        lines += ["", _clip(item.title, 100), _clip(item.details, 250)]
+    lines += ["", url]
+    return "\n".join(lines).strip()
+
+
+def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]], info: dict | None = None) -> list[str]:
+    """Send one short notification per matching page (best score first), so none get cut off.
 
     Tapping a notification opens that page (via the Click header).
     Returns the URLs that were actually sent, so only those are marked as seen.
     """
+    info = info or {}
     topic = os.environ["NTFY_TOPIC"]
-    to_send = findings[:MAX_ALERTS_PER_RUN]
+    to_send = _ranked(findings, info)[:MAX_ALERTS_PER_RUN]
     sent: list[str] = []
 
     for url, evaluation in to_send:
-        lines = []
-        for item in evaluation.matches[:3]:
-            lines.append(f"{_clip(item.title, 100)}")
-            lines.append(_clip(item.details, 250))
-            lines.append("")
-        lines.append(url)
-        body = "\n".join(lines).strip()
-
+        body = alert_body(url, evaluation, info)
         title = _ascii(_clip(evaluation.matches[0].title, 80)) or "Dental practice match"
 
         try:
@@ -1002,21 +1027,305 @@ def record_checked(seen: dict, url: str, today_iso: str, matched: bool, fingerpr
     return entry
 
 
+# ---- Listing details, ranking, due-diligence questions, running spreadsheet ---
+# For every listing that passes the criteria, Gemini reads the page a second time and
+# pulls out the key facts (price, revenue, operatories...) plus red flags and questions
+# to ask the broker. The numbers feed a rough score used to sort the list, and every
+# clinic is kept in a spreadsheet (clinics.csv) that is saved back to the repo.
+
+DUE_DILIGENCE_TOPICS = """
+- Financials: collections vs production, three-year trend, overhead, owner's take-home pay, accounts
+  receivable, and exactly what the price includes (assets or shares, equipment, supplies, records)
+- Patients: active patient count, new patients per month, recall/hygiene schedule, patient attrition,
+  how many patients are tied to the selling dentist, insurance / CDCP / fee-guide mix
+- Team and transition: associate dentists' agreements, staff tenure and wages, whether the seller will
+  stay on and for how long, non-compete terms
+- Premises: lease time remaining, renewal options, landlord consent to assign, rent, whether the building
+  is for sale
+- Equipment and technology: age and condition of chairs, x-ray, sterilization; practice-management
+  software; who owns the patient records
+- Compliance and legal: RCDSO inspection history, claims or disputes, licences
+- The sale itself: why the owner is selling, how long it has been listed, other offers or interest
+"""
+
+
+class ListingDetails(BaseModel):
+    city: Optional[str] = Field(description="City or town of the practice, if stated")
+    asking_price: Optional[int] = Field(
+        description="Asking price for the practice in CAD, whole dollars, only if stated"
+    )
+    annual_revenue: Optional[int] = Field(
+        description="Annual gross revenue or collections in CAD, whole dollars, only if stated"
+    )
+    operatories: Optional[int] = Field(description="Number of operatories as stated")
+    operatories_text: Optional[str] = Field(
+        description="The wording used for operatories, e.g. '3 equipped + 1 plumbed'"
+    )
+    patient_count: Optional[int] = Field(description="Active patients, if stated")
+    real_estate_included: Optional[bool] = Field(
+        description="True if the building is included or for sale with the practice, False if clearly leased, "
+        "null if not stated",
+    )
+    lease_info: Optional[str] = Field(description="Lease terms or time remaining, if stated")
+    reason_for_sale: Optional[str] = Field(description="Why the owner is selling, if stated")
+    equipment_notes: Optional[str] = Field(description="Equipment, technology and software mentioned")
+    hours_notes: Optional[str] = Field(description="Days or hours open, if stated")
+    summary: str = Field(description="One or two plain sentences describing the practice")
+    red_flags: List[str] = Field(description="Up to 5 short concerns or notable missing facts")
+    broker_questions: List[str] = Field(
+        description="5 to 8 specific questions to ask the broker or seller"
+    )
+
+
+def _g(details, name: str):
+    return getattr(details, name, None) if details is not None else None
+
+
+def analyze_listing_with_gemini(client: genai.Client, url: str, markdown_text: str) -> ListingDetails:
+    prompt = f"""
+You are helping a buyer evaluate a dental practice listing in Ontario, Canada.
+Use ONLY facts stated on the page below. Never guess, estimate or invent anything.
+If a fact is not stated, leave that field empty (null).
+
+Field rules:
+- Money is in Canadian dollars, as whole numbers with no symbols or commas.
+- asking_price is the price asked for the practice, NOT its revenue.
+- annual_revenue is annual gross revenue or collections. If only a monthly figure is stated, multiply it by 12.
+- operatories is the number stated. For wording like "3 equipped + 1 plumbed" give 3 and put the wording in operatories_text.
+- red_flags: at most 5 short items (under 100 characters each): real concerns visible in the listing,
+  or important facts the listing does not state.
+- broker_questions: 5 to 8 specific questions (under 140 characters each) the buyer should ask, focused on what
+  the page does NOT answer or on anything risky. Choose from these topics where they are relevant:
+{DUE_DILIGENCE_TOPICS}
+
+SOURCE URL:
+{url}
+
+WEBPAGE MARKDOWN:
+{markdown_text}
+""".strip()
+
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ListingDetails,
+            temperature=0.1,
+        ),
+    )
+    if response.parsed and isinstance(response.parsed, ListingDetails):
+        return response.parsed
+    return ListingDetails.model_validate_json(response.text)
+
+
+def analyze_with_retry(client: genai.Client, url: str, content: str) -> ListingDetails | None:
+    return _with_retry(f"Gemini listing analysis of {url}", lambda: analyze_listing_with_gemini(client, url, content))
+
+
+# ---- Ranking: a rough sorting aid, NOT a valuation. Edit these numbers to taste. ----
+SCORE_PRICE_POINTS = 40        # lower asking price relative to revenue scores higher
+SCORE_OPERATORY_POINTS = 30    # more operatories (4 or more) scores higher
+SCORE_COMPLETENESS_POINTS = 30 # listings that state more of the key facts score higher
+PRICE_RATIO_BEST = 0.50        # asking price / annual revenue at or below this = full price points
+PRICE_RATIO_WORST = 1.00       # at or above this = zero price points
+
+
+def price_to_revenue(details) -> float | None:
+    price, revenue = _g(details, "asking_price"), _g(details, "annual_revenue")
+    try:
+        if price and revenue and price > 0 and revenue > 0:
+            ratio = price / revenue
+            if 0.05 <= ratio <= 5:  # outside this range the figures were probably misread
+                return round(ratio, 2)
+    except TypeError:
+        pass
+    return None
+
+
+def score_listing(details) -> int:
+    """0-100. Price vs revenue, operatory count, and how much of the key information is stated."""
+    if details is None:
+        return 0
+    points = 0.0
+    ratio = price_to_revenue(details)
+    if ratio is not None:
+        span = PRICE_RATIO_WORST - PRICE_RATIO_BEST
+        points += SCORE_PRICE_POINTS * min(1.0, max(0.0, (PRICE_RATIO_WORST - ratio) / span))
+    ops = _g(details, "operatories")
+    if isinstance(ops, int) and ops >= 4:
+        points += min(SCORE_OPERATORY_POINTS, 12 + (ops - 4) * 6)
+    key_fields = ["asking_price", "annual_revenue", "operatories", "patient_count",
+                  "real_estate_included", "lease_info", "reason_for_sale", "equipment_notes"]
+    known = sum(1 for name in key_fields if _g(details, name) not in (None, ""))
+    points += SCORE_COMPLETENESS_POINTS * known / len(key_fields)
+    return int(round(points))
+
+
+def _money(value) -> str:
+    return f"${int(value):,}"
+
+
+def facts_line(details, score: int | None = None, sep: str = " | ") -> str:
+    """'Toronto | Ask $699,000 | Rev $730,000 | 5 ops | price/rev 0.96 | score 72'"""
+    if details is None:
+        return ""
+    parts = []
+    if _g(details, "city"):
+        parts.append(str(_g(details, "city")))
+    if _g(details, "asking_price"):
+        parts.append(f"Ask {_money(_g(details, 'asking_price'))}")
+    if _g(details, "annual_revenue"):
+        parts.append(f"Rev {_money(_g(details, 'annual_revenue'))}")
+    if _g(details, "operatories"):
+        parts.append(f"{_g(details, 'operatories')} ops")
+    ratio = price_to_revenue(details)
+    if ratio is not None:
+        parts.append(f"price/rev {ratio}")
+    if score is not None:
+        parts.append(f"score {score}/100")
+    return sep.join(parts)
+
+
+# ---- The running spreadsheet (clinics.csv) ----
+LISTINGS_FILE = Path(__file__).resolve().parent / "clinics.csv"
+CSV_COLUMNS = [
+    "status", "score", "first_seen", "last_seen", "site", "title", "city", "asking_price",
+    "annual_revenue", "price_to_revenue", "operatories", "operatories_text", "patients",
+    "real_estate_included", "lease", "reason_for_sale", "equipment", "hours", "summary",
+    "red_flags", "broker_questions", "url",
+]
+
+
+def _cell(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return str(value)
+
+
+class ClinicBook:
+    """One row per clinic that met the criteria, kept between runs in clinics.csv."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.rows: dict[str, dict] = {}
+        self.touched: set[str] = set()
+        try:
+            with open(path, newline="", encoding="utf-8-sig") as fh:
+                for row in csv.DictReader(fh):
+                    url = (row.get("url") or "").strip()
+                    if url:
+                        self.rows[url] = {c: row.get(c) or "" for c in CSV_COLUMNS}
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            print(f"[WARN] Could not read {path.name} ({exc}); starting a new spreadsheet.")
+
+    def touch(self, url: str, today_iso: str) -> None:
+        row = self.rows.get(url)
+        if row is not None:
+            row["last_seen"] = today_iso
+            row["status"] = "Active"
+            self.touched.add(url)
+
+    def mark_sold(self, url: str, reason: str, today_iso: str) -> None:
+        row = self.rows.get(url)
+        if row is not None:
+            row["last_seen"] = today_iso
+            row["status"] = f"Sold / under offer: {_clip(reason, 60)} ({today_iso})"
+            self.touched.add(url)
+
+    def upsert(self, url: str, site: str, title: str, details, score, today_iso: str) -> None:
+        row = self.rows.setdefault(url, {c: "" for c in CSV_COLUMNS})
+        row["url"] = url
+        row["site"] = site
+        row["title"] = _clip(title, 160)
+        row["first_seen"] = row["first_seen"] or today_iso
+        row["last_seen"] = today_iso
+        row["status"] = "Active"
+        if details is not None:  # if the analysis failed, keep whatever was known before
+            row.update({
+                "score": _cell(score),
+                "city": _cell(_g(details, "city")),
+                "asking_price": _cell(_g(details, "asking_price")),
+                "annual_revenue": _cell(_g(details, "annual_revenue")),
+                "price_to_revenue": _cell(price_to_revenue(details)),
+                "operatories": _cell(_g(details, "operatories")),
+                "operatories_text": _cell(_g(details, "operatories_text")),
+                "patients": _cell(_g(details, "patient_count")),
+                "real_estate_included": _cell(_g(details, "real_estate_included")),
+                "lease": _cell(_g(details, "lease_info")),
+                "reason_for_sale": _cell(_g(details, "reason_for_sale")),
+                "equipment": _cell(_g(details, "equipment_notes")),
+                "hours": _cell(_g(details, "hours_notes")),
+                "summary": _cell(_g(details, "summary")),
+                "red_flags": " | ".join(_g(details, "red_flags") or []),
+                "broker_questions": " | ".join(_g(details, "broker_questions") or []),
+            })
+        self.touched.add(url)
+
+    def finalize(self, crawled_sites: set[str]) -> None:
+        """A clinic that was not found this time, on a site that WAS crawled, is flagged."""
+        for url, row in self.rows.items():
+            if url not in self.touched and row.get("status", "").startswith("Active") \
+                    and row.get("site") in crawled_sites:
+                row["status"] = "Not seen on latest run"
+
+    def save(self) -> None:
+        if not self.rows and not self.path.exists():
+            return
+
+        def order(row: dict):
+            try:
+                score = int(float(row.get("score") or 0))
+            except ValueError:
+                score = 0
+            return (0 if row.get("status") == "Active" else 1, -score, row.get("first_seen", ""))
+
+        with open(self.path, "w", newline="", encoding="utf-8-sig") as fh:
+            writer = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
+            writer.writeheader()
+            for row in sorted(self.rows.values(), key=order):
+                writer.writerow(row)
+
+
+def _ranked(findings: list, info: dict) -> list:
+    """Best score first (listings without details last)."""
+    return sorted(findings, key=lambda f: (-((info.get(f[0]) or {}).get("score") or 0), host_of(f[0]), f[0]))
+
+
 def _md(text: str) -> str:
     """Escape characters that would break a Markdown line."""
     return re.sub(r"([\\`*_{}\[\]<>#|])", r"\\\1", text)
 
 
-def write_step_summary(entries: list[tuple[str, str, str]], failed: int) -> None:
-    """Show the full list on the run's Summary page in GitHub Actions."""
+def write_listing_report(findings: list, info: dict, failed: int, heading: str, intro: str) -> None:
+    """Full write-up of each clinic on the run's Summary page in GitHub Actions."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
-    lines = [f"# Available clinics ({date.today().isoformat()})", ""]
-    lines.append(f"{len(entries)} listing(s) currently meet your criteria.")
-    lines.append("")
-    for i, (title, details, url) in enumerate(entries, 1):
-        lines.append(f"{i}. **{_md(title)}** — {_md(details)} — [open listing]({url})")
+    lines = [f"# {heading} ({date.today().isoformat()})", "", intro, ""]
+    for i, (url, evaluation) in enumerate(_ranked(findings, info), 1):
+        data = info.get(url) or {}
+        details = data.get("details")
+        first = evaluation.matches[0]
+        score = f" — score {data['score']}/100" if data.get("score") is not None else ""
+        lines.append(f"### {i}. {_md(_clip(first.title, 100))}{score}")
+        facts = facts_line(details, None, sep=" · ") or _clip(first.details, 250)
+        if facts:
+            lines.append(_md(facts))
+        if _g(details, "summary"):
+            lines += ["", _md(_g(details, "summary"))]
+        flags = _g(details, "red_flags") or []
+        if flags:
+            lines += ["", "**Red flags:** " + _md("; ".join(flags))]
+        questions = _g(details, "broker_questions") or []
+        if questions:
+            lines += ["", "**Ask the broker:**"]
+            lines += [f"{n}. {_md(q)}" for n, q in enumerate(questions, 1)]
+        lines += ["", f"[open listing]({url})", ""]
     if failed:
         lines += ["", f"_{failed} page(s) could not be checked this time._"]
     with open(path, "a", encoding="utf-8") as fh:
@@ -1064,19 +1373,27 @@ def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> bool:
     return all_sent
 
 
-def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int) -> bool:
-    """Show the full list (log, Actions summary page, phone). True if the phone notifications all went out."""
+def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int, info: dict | None = None) -> bool:
+    """Show the full list, best score first (log, Actions summary page, phone).
+    True if the phone notifications all went out."""
+    info = info or {}
+    ranked = _ranked(findings, info)
     entries: list[tuple[str, str, str]] = []
-    for url, evaluation in sorted(findings, key=lambda f: (host_of(f[0]), f[0])):
-        for item in evaluation.matches:
-            entries.append((_clip(item.title, 100), _clip(item.details, 160), url))
+    for url, evaluation in ranked:
+        data = info.get(url) or {}
+        facts = facts_line(data.get("details"), data.get("score"))
+        for k, item in enumerate(evaluation.matches):
+            entries.append((_clip(item.title, 100), facts if (k == 0 and facts) else _clip(item.details, 160), url))
 
-    print(f"[ALL] {len(entries)} clinic(s) currently available that meet your criteria:")
+    print(f"[ALL] {len(entries)} clinic(s) currently available that meet your criteria (best score first):")
     for i, (title, details, url) in enumerate(entries, 1):
         print(f"[ALL] {i}. {title} | {details} | {url}")
     if failed:
         print(f"[ALL] WARNING: {failed} page(s) could not be checked, so the list may be incomplete.")
-    write_step_summary(entries, failed)
+    write_listing_report(
+        ranked, info, failed, "Available clinics",
+        f"{len(entries)} listing(s) currently meet your criteria, best score first.",
+    )
     return send_ntfy_list(entries, failed)
 
 
@@ -1089,7 +1406,8 @@ async def main() -> None:
     # this were the first run, lists every clinic that is currently available, and then
     # rebuilds the memory (the clinics just listed count as already shown, so only NEW
     # listings alert afterwards). Turn it on with the workflow's "show_all" option
-    # (or run `python monitor.py --all`).
+    # (or run `python monitor.py --all`). The spreadsheet (clinics.csv) is kept and updated,
+    # not wiped, so its "first seen" dates survive.
     show_all = os.environ.get("SHOW_ALL", "").strip().lower() in ("1", "true", "yes") or "--all" in sys.argv[1:]
 
     client = genai.Client(api_key=api_key)
@@ -1103,6 +1421,10 @@ async def main() -> None:
     else:
         seen = load_seen()
         print(f"[MEMORY] {len(seen)} page(s) remembered from earlier runs.")
+
+    book = ClinicBook(LISTINGS_FILE)
+    info: dict[str, dict] = {}  # url -> {"details": ListingDetails | None, "score": int | None}
+    pages: dict = {}
 
     try:
         pages = await fetch_pages(SITES)
@@ -1118,6 +1440,17 @@ async def main() -> None:
         evaluated = 0
         failed = 0
         for url, page in pages.items():
+            # Keep the spreadsheet's status current for clinics that are already in it.
+            if url in book.rows:
+                image = page.get("status_image")
+                sold_now = page.get("skip_reason") or (
+                    "status image says sold" if image and filename_says_sold(image) else None
+                )
+                if sold_now:
+                    book.mark_sold(url, sold_now, today_iso)
+                else:
+                    book.touch(url, today_iso)
+
             criteria = criteria_for(page["site"])
             fingerprint = criteria_fingerprint(criteria)
             if not needs_evaluation(seen.get(url), today, fingerprint):
@@ -1142,6 +1475,8 @@ async def main() -> None:
             if reason:
                 print(f"[SKIP] {url}: {reason}")
                 record_checked(seen, url, today_iso, matched=False, fingerprint=fingerprint)
+                if url in book.rows:
+                    book.mark_sold(url, reason, today_iso)
                 skipped_sold += 1
                 continue
 
@@ -1155,10 +1490,17 @@ async def main() -> None:
             matched = bool(evaluation.has_match and evaluation.matches)
             record_checked(seen, url, today_iso, matched=matched, fingerprint=fingerprint)
             if matched:
+                # 3) Pull out the key facts, red flags and broker questions; rank; add to the spreadsheet.
+                details = analyze_with_retry(client, url, page["content"])
+                time.sleep(GEMINI_DELAY_SECONDS)
+                score = score_listing(details) if details is not None else None
+                info[url] = {"details": details, "score": score}
+                book.upsert(url, host_of(page["site"]["url"]), evaluation.matches[0].title,
+                            details, score, today_iso)
                 findings.append((url, evaluation))
 
         if show_all:
-            shown = report_all_available(findings, failed)
+            shown = report_all_available(findings, failed, info)
             if shown:  # the whole list reached your phone: these clinics now count as already shown
                 for url, _evaluation in findings:
                     seen[url]["alerted"] = True
@@ -1166,17 +1508,24 @@ async def main() -> None:
             else:
                 print("[ALL] Some list notifications failed to send; those clinics stay queued for the next run.")
         elif findings:
-            sent = send_ntfy_alert(findings)
+            sent = send_ntfy_alert(findings, info)
             for url in sent:
                 seen[url]["alerted"] = True
                 seen[url]["pending"] = False
             print(f"Sent alerts for {len(sent)} of {len(findings)} matching page(s).")
+            write_listing_report(
+                [f for f in findings if f[0] in sent], info, 0, "New clinics",
+                f"{len(sent)} new clinic(s) found, best score first.",
+            )
         else:
             print("No new matches found today. No alert sent.")
 
         print(f"[MEMORY] Skipped {skipped_known} already-handled page(s) and {skipped_sold} sold/LOI page(s); "
               f"evaluated {evaluated}.")
     finally:
+        book.finalize({host_of(p["site"]["url"]) for p in pages.values()})
+        book.save()
+        print(f"[SHEET] Saved {LISTINGS_FILE.name} ({len(book.rows)} clinic(s)).")
         save_seen(prune_seen(seen, today))
         print(f"[MEMORY] Saved {SEEN_FILE.name}.")
 
