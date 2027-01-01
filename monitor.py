@@ -1332,13 +1332,15 @@ def write_listing_report(findings: list, info: dict, failed: int, heading: str, 
         fh.write("\n".join(lines) + "\n")
 
 
-def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> bool:
-    """Send the full list as a few notifications, each small enough not to be cut off.
+def send_ntfy_list(header: str, entries: list[tuple[str, str, str]], warning: str = "") -> bool:
+    """Send the daily report as a few notifications, each small enough not to be cut off.
     Returns True only if every notification was sent."""
     topic = os.environ["NTFY_TOPIC"]
-    blocks = [f"{i}. {title}\n{details}\n{url}" for i, (title, details, url) in enumerate(entries, 1)]
-    if not blocks:
-        blocks = ["No clinics currently meet your criteria."]
+    blocks = [header]
+    if warning:
+        blocks.append(warning)
+    blocks.append(f"All clinics currently for sale: {len(entries)}")
+    blocks += [f"{i}. {title}\n{details}\n{url}" for i, (title, details, url) in enumerate(entries, 1)]
 
     chunks: list[list[str]] = []
     current: list[str] = []
@@ -1350,51 +1352,48 @@ def send_ntfy_list(entries: list[tuple[str, str, str]], failed: int) -> bool:
             current, size = [], 0
         current.append(block)
         size += n
-    if current:
-        chunks.append(current)
+    chunks.append(current)
 
     all_sent = True
     for k, chunk in enumerate(chunks, 1):
-        body = "\n\n".join(chunk)
-        if failed and k == len(chunks):
-            body += f"\n\n({failed} page(s) could not be checked this time.)"
-        title = f"Available clinics ({k}/{len(chunks)})" if len(chunks) > 1 else "Available clinics"
+        title = f"Daily clinic report ({k}/{len(chunks)})" if len(chunks) > 1 else "Daily clinic report"
         try:
             requests.post(
                 f"https://ntfy.sh/{topic}",
-                data=body.encode("utf-8"),
-                headers={"Title": title, "Priority": "default", "Tags": "mag"},
+                data="\n\n".join(chunk).encode("utf-8"),
+                headers={"Title": title, "Priority": "default", "Tags": "clipboard"},
                 timeout=15,
             ).raise_for_status()
         except Exception as exc:
             all_sent = False
-            print(f"[ERROR] ntfy list notification {k}/{len(chunks)} failed: {exc}")
+            print(f"[ERROR] ntfy report notification {k}/{len(chunks)} failed: {exc}")
         time.sleep(1)
     return all_sent
 
 
-def report_all_available(findings: list[tuple[str, PageEvaluation]], failed: int, info: dict | None = None) -> bool:
-    """Show the full list, best score first (log, Actions summary page, phone).
-    True if the phone notifications all went out."""
-    info = info or {}
-    ranked = _ranked(findings, info)
-    entries: list[tuple[str, str, str]] = []
-    for url, evaluation in ranked:
-        data = info.get(url) or {}
-        facts = facts_line(data.get("details"), data.get("score"))
-        for k, item in enumerate(evaluation.matches):
-            entries.append((_clip(item.title, 100), facts if (k == 0 and facts) else _clip(item.details, 160), url))
+def available_entries(book: ClinicBook, new_urls: set[str]) -> list[tuple[str, str, str]]:
+    """Every clinic marked Active in the spreadsheet: new ones first, then best score."""
+    def score(row: dict) -> int:
+        try:
+            return int(float(row.get("score") or 0))
+        except ValueError:
+            return 0
 
-    print(f"[ALL] {len(entries)} clinic(s) currently available that meet your criteria (best score first):")
-    for i, (title, details, url) in enumerate(entries, 1):
-        print(f"[ALL] {i}. {title} | {details} | {url}")
-    if failed:
-        print(f"[ALL] WARNING: {failed} page(s) could not be checked, so the list may be incomplete.")
-    write_listing_report(
-        ranked, info, failed, "Available clinics",
-        f"{len(entries)} listing(s) currently meet your criteria, best score first.",
-    )
-    return send_ntfy_list(entries, failed)
+    rows = [r for r in book.rows.values() if r.get("status") == "Active"]
+    rows.sort(key=lambda r: (r["url"] not in new_urls, -score(r), r.get("first_seen", "")))
+    entries = []
+    for row in rows:
+        facts = [row.get("city", "")]
+        for key, label in (("asking_price", "Ask $"), ("annual_revenue", "Rev $")):
+            if row.get(key, "").isdigit():
+                facts.append(f"{label}{int(row[key]):,}")
+        if row.get("operatories"):
+            facts.append(f"{row['operatories']} ops")
+        if row.get("score"):
+            facts.append(f"score {row['score']}/100")
+        title = ("NEW: " if row["url"] in new_urls else "") + row.get("title", "")
+        entries.append((title, " | ".join(f for f in facts if f) or row.get("site", ""), row["url"]))
+    return entries
 
 
 async def main() -> None:
@@ -1440,20 +1439,13 @@ async def main() -> None:
         evaluated = 0
         failed = 0
         for url, page in pages.items():
-            # Keep the spreadsheet's status current for clinics that are already in it.
-            if url in book.rows:
-                image = page.get("status_image")
-                sold_now = page.get("skip_reason") or (
-                    "status image says sold" if image and filename_says_sold(image) else None
-                )
-                if sold_now:
-                    book.mark_sold(url, sold_now, today_iso)
-                else:
-                    book.touch(url, today_iso)
-
             criteria = criteria_for(page["site"])
             fingerprint = criteria_fingerprint(criteria)
-            if not needs_evaluation(seen.get(url), today, fingerprint):
+            entry = seen.get(url)
+            # Clinics you were already told about are re-checked every run, so the
+            # daily list stays accurate (sold ones drop off).
+            known = bool(entry and entry.get("alerted"))
+            if not known and not needs_evaluation(entry, today, fingerprint):
                 skipped_known += 1
                 continue
 
@@ -1467,6 +1459,8 @@ async def main() -> None:
                     sold = status_image_says_sold(client, image_url)
                     time.sleep(GEMINI_DELAY_SECONDS)
                     if sold is None:
+                        if known:
+                            book.touch(url, today_iso)  # keep it listed until it can be checked
                         failed += 1
                         print(f"[WARN] Could not read the status image for {url}; it will be retried next run.")
                         continue
@@ -1474,7 +1468,8 @@ async def main() -> None:
                         reason = "status image says Sold or Conditionally Sold"
             if reason:
                 print(f"[SKIP] {url}: {reason}")
-                record_checked(seen, url, today_iso, matched=False, fingerprint=fingerprint)
+                if not known:
+                    record_checked(seen, url, today_iso, matched=False, fingerprint=fingerprint)
                 if url in book.rows:
                     book.mark_sold(url, reason, today_iso)
                 skipped_sold += 1
@@ -1484,10 +1479,28 @@ async def main() -> None:
             evaluation = evaluate_with_retry(client, url, page["content"], criteria)
             time.sleep(GEMINI_DELAY_SECONDS)
             if evaluation is None:
+                if known:
+                    book.touch(url, today_iso)  # keep it listed until it can be checked
                 failed += 1
                 continue  # failed twice: leave it unrecorded so tomorrow retries it
             evaluated += 1
             matched = bool(evaluation.has_match and evaluation.matches)
+            if known:
+                if not matched:
+                    if url in book.rows:
+                        book.rows[url]["status"] = f"No longer matches ({today_iso})"
+                        book.touched.add(url)
+                    continue
+                if url in book.rows:
+                    book.touch(url, today_iso)
+                    continue
+                # reported before but missing from the spreadsheet: add it (no new alert)
+                details = analyze_with_retry(client, url, page["content"])
+                time.sleep(GEMINI_DELAY_SECONDS)
+                score = score_listing(details) if details is not None else None
+                book.upsert(url, host_of(page["site"]["url"]), evaluation.matches[0].title,
+                            details, score, today_iso)
+                continue
             record_checked(seen, url, today_iso, matched=matched, fingerprint=fingerprint)
             if matched:
                 # 3) Pull out the key facts, red flags and broker questions; rank; add to the spreadsheet.
@@ -1499,15 +1512,25 @@ async def main() -> None:
                             details, score, today_iso)
                 findings.append((url, evaluation))
 
+        crawled_sites = {host_of(p["site"]["url"]) for p in pages.values()}
+        book.finalize(crawled_sites)
+
+        warnings = []
+        missing = [host_of(site["url"]) for site in SITES if host_of(site["url"]) not in crawled_sites]
+        if missing:
+            warnings.append("WARNING: no listings could be read from " + ", ".join(missing))
+        if failed:
+            warnings.append(f"WARNING: {failed} page(s) could not be checked.")
+
+        new_urls = {url for url, _evaluation in findings}
         if show_all:
-            shown = report_all_available(findings, failed, info)
-            if shown:  # the whole list reached your phone: these clinics now count as already shown
-                for url, _evaluation in findings:
-                    seen[url]["alerted"] = True
-                    seen[url]["pending"] = False
-            else:
-                print("[ALL] Some list notifications failed to send; those clinics stay queued for the next run.")
+            header = f"Full reset: {len(findings)} clinic(s) found."
+            write_listing_report(
+                findings, info, failed, "Available clinics",
+                f"{len(findings)} listing(s) currently meet your criteria, best score first.",
+            )
         elif findings:
+            header = f"{len(findings)} new clinic(s) for sale today."
             sent = send_ntfy_alert(findings, info)
             for url in sent:
                 seen[url]["alerted"] = True
@@ -1518,7 +1541,17 @@ async def main() -> None:
                 f"{len(sent)} new clinic(s) found, best score first.",
             )
         else:
-            print("No new matches found today. No alert sent.")
+            header = "No other clinics for sale today (nothing new)."
+
+        # Sent on EVERY run, so a missing report means something is wrong.
+        entries = available_entries(book, new_urls)
+        print(f"[REPORT] {header} {len(entries)} clinic(s) currently for sale.")
+        if not send_ntfy_list(header, entries, "\n".join(warnings)):
+            raise RuntimeError("The daily report could not be sent to ntfy.")
+        if show_all:  # the whole list reached your phone: these clinics count as already shown
+            for url in new_urls:
+                seen[url]["alerted"] = True
+                seen[url]["pending"] = False
 
         print(f"[MEMORY] Skipped {skipped_known} already-handled page(s) and {skipped_sold} sold/LOI page(s); "
               f"evaluated {evaluated}.")
