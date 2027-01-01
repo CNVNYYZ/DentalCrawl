@@ -58,3 +58,12 @@ jobs:
             git diff --staged --quiet || git commit -m "Update seen listings and clinics spreadsheet"
             git push
           fi
+
+      - name: Tell me if the run failed
+        if: failure() || cancelled()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          curl -fsS -H "Title: Clinic monitor FAILED" -H "Priority: high" \
+            -d "Today's run did not finish properly. Check: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            "https://ntfy.sh/$NTFY_TOPIC"
