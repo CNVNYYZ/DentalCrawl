@@ -900,7 +900,7 @@ def alert_body(url: str, evaluation: PageEvaluation, info: dict) -> str:
     details = data.get("details")
     first = evaluation.matches[0]
     lines = [_clip(first.title, 100)]
-    lines.append(facts_line(details, data.get("score")) or _clip(first.details, 250))
+    lines.append(facts_line(details) or _clip(first.details, 250))
     flags = (_g(details, "red_flags") or [])[:2]
     if flags:
         lines.append("Flags: " + "; ".join(_clip(f, 70) for f in flags))
@@ -910,7 +910,9 @@ def alert_body(url: str, evaluation: PageEvaluation, info: dict) -> str:
     return "\n".join(lines).strip()
 
 
-def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]], info: dict | None = None) -> list[str]:
+def send_ntfy_alert(
+    findings: list[tuple[str, PageEvaluation]], info: dict | None = None, count_line: str = ""
+) -> list[str]:
     """Send one short notification per matching page (best score first), so none get cut off.
 
     Tapping a notification opens that page (via the Click header).
@@ -922,8 +924,8 @@ def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]], info: dict | Non
     sent: list[str] = []
 
     for url, evaluation in to_send:
-        body = alert_body(url, evaluation, info)
-        title = _ascii(_clip(evaluation.matches[0].title, 80)) or "Dental practice match"
+        body = f"{alert_body(url, evaluation, info)}\n\n{count_line}"
+        title = "NEW: " + (_ascii(_clip(evaluation.matches[0].title, 80)) or "Dental practice match")
 
         try:
             resp = requests.post(
@@ -948,7 +950,7 @@ def send_ntfy_alert(findings: list[tuple[str, PageEvaluation]], info: dict | Non
         try:
             requests.post(
                 f"https://ntfy.sh/{topic}",
-                data=f"{extra} more matching page(s) will be sent in the next run.".encode("utf-8"),
+                data=f"{extra} more matching page(s) will be sent in the next run.\n{count_line}".encode("utf-8"),
                 headers={"Title": "More matches queued", "Tags": "mag"},
                 timeout=15,
             ).raise_for_status()
@@ -1270,7 +1272,8 @@ class ClinicBook:
         """A clinic that was not found this time, on a site that WAS crawled, is flagged."""
         for url, row in self.rows.items():
             if url not in self.touched and row.get("status", "").startswith("Active") \
-                    and row.get("site") in crawled_sites:
+                    and row.get("site") in crawled_sites \
+                    and (_days_ago(row.get("last_seen"), date.today()) or 0) >= 2:
                 row["status"] = "Not seen on latest run"
 
     def save(self) -> None:
@@ -1332,68 +1335,25 @@ def write_listing_report(findings: list, info: dict, failed: int, heading: str, 
         fh.write("\n".join(lines) + "\n")
 
 
-def send_ntfy_list(header: str, entries: list[tuple[str, str, str]], warning: str = "") -> bool:
-    """Send the daily report as a few notifications, each small enough not to be cut off.
-    Returns True only if every notification was sent."""
-    topic = os.environ["NTFY_TOPIC"]
-    blocks = [header]
-    if warning:
-        blocks.append(warning)
-    blocks.append(f"All clinics currently for sale: {len(entries)}")
-    blocks += [f"{i}. {title}\n{details}\n{url}" for i, (title, details, url) in enumerate(entries, 1)]
-
-    chunks: list[list[str]] = []
-    current: list[str] = []
-    size = 0
-    for block in blocks:
-        n = len(block.encode("utf-8")) + 2
-        if current and size + n > 3300:
-            chunks.append(current)
-            current, size = [], 0
-        current.append(block)
-        size += n
-    chunks.append(current)
-
-    all_sent = True
-    for k, chunk in enumerate(chunks, 1):
-        title = f"Daily clinic report ({k}/{len(chunks)})" if len(chunks) > 1 else "Daily clinic report"
-        try:
-            requests.post(
-                f"https://ntfy.sh/{topic}",
-                data="\n\n".join(chunk).encode("utf-8"),
-                headers={"Title": title, "Priority": "default", "Tags": "clipboard"},
-                timeout=15,
-            ).raise_for_status()
-        except Exception as exc:
-            all_sent = False
-            print(f"[ERROR] ntfy report notification {k}/{len(chunks)} failed: {exc}")
-        time.sleep(1)
-    return all_sent
+WEBSITE_URL = "https://cnvnyyz.github.io/DentalCrawl/"
 
 
-def available_entries(book: ClinicBook, new_urls: set[str]) -> list[tuple[str, str, str]]:
-    """Every clinic marked Active in the spreadsheet: new ones first, then best score."""
-    def score(row: dict) -> int:
-        try:
-            return int(float(row.get("score") or 0))
-        except ValueError:
-            return 0
+def active_urls(book: ClinicBook) -> set[str]:
+    return {url for url, row in book.rows.items() if row.get("status") == "Active"}
 
-    rows = [r for r in book.rows.values() if r.get("status") == "Active"]
-    rows.sort(key=lambda r: (r["url"] not in new_urls, -score(r), r.get("first_seen", "")))
-    entries = []
-    for row in rows:
-        facts = [row.get("city", "")]
-        for key, label in (("asking_price", "Ask $"), ("annual_revenue", "Rev $")):
-            if row.get(key, "").isdigit():
-                facts.append(f"{label}{int(row[key]):,}")
-        if row.get("operatories"):
-            facts.append(f"{row['operatories']} ops")
-        if row.get("score"):
-            facts.append(f"score {row['score']}/100")
-        title = ("NEW: " if row["url"] in new_urls else "") + row.get("title", "")
-        entries.append((title, " | ".join(f for f in facts if f) or row.get("site", ""), row["url"]))
-    return entries
+
+def send_ntfy_message(title: str, body: str, click: str = WEBSITE_URL) -> bool:
+    try:
+        requests.post(
+            f"https://ntfy.sh/{os.environ['NTFY_TOPIC']}",
+            data=body.encode("utf-8"),
+            headers={"Title": title, "Click": click, "Tags": "clipboard"},
+            timeout=15,
+        ).raise_for_status()
+        return True
+    except Exception as exc:
+        print(f"[ERROR] ntfy message failed: {exc}")
+        return False
 
 
 async def main() -> None:
@@ -1422,6 +1382,7 @@ async def main() -> None:
         print(f"[MEMORY] {len(seen)} page(s) remembered from earlier runs.")
 
     book = ClinicBook(LISTINGS_FILE)
+    was_active = active_urls(book)
     info: dict[str, dict] = {}  # url -> {"details": ListingDetails | None, "score": int | None}
     pages: dict = {}
 
@@ -1523,35 +1484,46 @@ async def main() -> None:
             warnings.append(f"WARNING: {failed} page(s) could not be checked.")
 
         new_urls = {url for url, _evaluation in findings}
+        count = len(active_urls(book))
+        count_line = f"Clinics currently for sale: {count}"
+        gone = sorted(was_active - active_urls(book))
+        note = "\n" + "\n".join(warnings) if warnings else ""
+        all_sent = True
+
         if show_all:
-            header = f"Full reset: {len(findings)} clinic(s) found."
             write_listing_report(
                 findings, info, failed, "Available clinics",
-                f"{len(findings)} listing(s) currently meet your criteria, best score first.",
+                f"{len(findings)} listing(s) currently meet your criteria.",
             )
+            if send_ntfy_message("Full reset done", count_line + note):
+                for url in new_urls:  # these now count as already shown
+                    seen[url]["alerted"] = True
+                    seen[url]["pending"] = False
+            else:
+                all_sent = False
         elif findings:
-            header = f"{len(findings)} new clinic(s) for sale today."
-            sent = send_ntfy_alert(findings, info)
+            sent = send_ntfy_alert(findings, info, count_line + note)
             for url in sent:
                 seen[url]["alerted"] = True
                 seen[url]["pending"] = False
             print(f"Sent alerts for {len(sent)} of {len(findings)} matching page(s).")
             write_listing_report(
                 [f for f in findings if f[0] in sent], info, 0, "New clinics",
-                f"{len(sent)} new clinic(s) found, best score first.",
+                f"{len(sent)} new clinic(s) found.",
             )
-        else:
-            header = "No other clinics for sale today (nothing new)."
 
-        # Sent on EVERY run, so a missing report means something is wrong.
-        entries = available_entries(book, new_urls)
-        print(f"[REPORT] {header} {len(entries)} clinic(s) currently for sale.")
-        if not send_ntfy_list(header, entries, "\n".join(warnings)):
-            raise RuntimeError("The daily report could not be sent to ntfy.")
-        if show_all:  # the whole list reached your phone: these clinics count as already shown
-            for url in new_urls:
-                seen[url]["alerted"] = True
-                seen[url]["pending"] = False
+        for url in gone:
+            row = book.rows[url]
+            body = f"{row.get('title', '')}\n{row.get('status', '')}\n{url}\n\n{count_line}{note}"
+            if not send_ntfy_message("No longer for sale", body):
+                row["status"] = "Active"  # try this notice again on the next run
+                book.touched.add(url)
+                all_sent = False
+            time.sleep(1)
+
+        print(f"[REPORT] {len(findings)} new, {len(gone)} gone, {count} currently for sale.")
+        if not all_sent:
+            raise RuntimeError("A notification could not be sent to ntfy.")
 
         print(f"[MEMORY] Skipped {skipped_known} already-handled page(s) and {skipped_sold} sold/LOI page(s); "
               f"evaluated {evaluated}.")
