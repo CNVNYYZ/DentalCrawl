@@ -28,10 +28,22 @@ p{margin:6px 0}
 <body>
 <main>
 <h1>Clinics for sale</h1>
+<details open>
+  <summary><strong>What this search looks for</strong></summary>
+  <ul>
+    <li>A dental practice or clinic for sale, not a job ad, lease or office-space notice</li>
+    <li>Still available: not sold, conditionally sold or under a signed LOI</li>
+    <li>General dentistry (not orthodontic, endodontic, periodontal, denture or hygiene-only)</li>
+    <li>Operatories: your choice below. The default is at least 4 stated (any number on practice4sale.ca, which often doesn't state them)</li>
+    <li>Within about 50 km of North York: Toronto, Vaughan, Richmond Hill, Markham, Mississauga, Brampton, Pickering, Ajax, Whitby, Oshawa, Oakville, Milton, Halton Hills, Caledon, King City, Aurora, Newmarket, East Gwillimbury, Bradford, Whitchurch-Stouffville and Uxbridge</li>
+  </ul>
+</details>
 <nav>
   <button id="t0" aria-pressed="true">To review</button>
   <button id="t1" aria-pressed="false">Not interested</button>
 </nav>
+<p><label>Minimum operatories
+<select id="min"><option value="0">Any</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option></select></label></p>
 <label class="soft"><input type="checkbox" id="all"> Show sold and unavailable</label>
 <div id="list"><p>Loading clinics…</p></div>
 </main>
@@ -100,9 +112,14 @@ function card(r) {
   return a;
 }
 
+const min = document.getElementById("min");
+try { min.value = localStorage.getItem("dentalcrawl-min") ?? "4"; } catch (e) {}
+min.onchange = () => { try { localStorage.setItem("dentalcrawl-min", min.value); } catch (e) {} render(); };
+const enough = r => +min.value === 0 || (+min.value <= 4 && r.site === "practice4sale.ca") || +r.operatories >= +min.value;
+
 function render() {
   const all = document.getElementById("all").checked;
-  const inTab = t => rows.filter(r => hidden.has(r.url) === !!t && (t || all || r.status === "Active"));
+  const inTab = t => rows.filter(r => hidden.has(r.url) === !!t && (t || (enough(r) && (all || r.status === "Active"))));
   ["To review", "Not interested"].forEach((name, i) => {
     const b = document.getElementById("t" + i);
     b.textContent = name + " (" + inTab(i).length + ")";
