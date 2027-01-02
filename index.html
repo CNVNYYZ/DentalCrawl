@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Clinics for sale</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f7f7;--card:#fff;--ink:#12282c;--soft:#546b6f;--line:#d3e0e1;--teal:#0b6e75;--new:#ffe27a}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a1d;--card:#16262a;--ink:#e6f0f0;--soft:#9bb2b5;--line:#2a4146;--teal:#63c7cd;--new:#6b5a10}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font-size:1.5rem;margin:8px 0}
+nav{display:flex;gap:8px;position:sticky;top:0;background:var(--bg);padding:8px 0}
+button{font:inherit;padding:10px 14px;border:1px solid var(--teal);border-radius:8px;background:transparent;color:var(--teal);cursor:pointer}
+nav button{flex:1}
+button[aria-pressed=true]{background:var(--teal);color:var(--bg)}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+article.off{opacity:.6}
+h2{font-size:1.05rem;margin:0 0 4px}
+a{color:var(--teal)}
+p{margin:6px 0}
+.soft{color:var(--soft);font-size:.9rem}
+.tag{background:var(--new);border-radius:4px;padding:0 6px;font-size:.8rem;margin-right:6px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Clinics for sale</h1>
+<nav>
+  <button id="t0" aria-pressed="true">To review</button>
+  <button id="t1" aria-pressed="false">Not interested</button>
+</nav>
+<label class="soft"><input type="checkbox" id="all"> Show sold and unavailable</label>
+<div id="list"><p>Loading clinics…</p></div>
+</main>
+<script>
+const KEY = "dentalcrawl-hidden";
+let hidden = new Set(), rows = [], tab = 0;
+try { hidden = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch (e) {}
+
+function parseCSV(text) {
+  const out = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i+1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n") { row.push(cell); out.push(row); row = []; cell = ""; }
+    else if (c !== "\r") cell += c;
+  }
+  if (cell || row.length) { row.push(cell); out.push(row); }
+  const head = out.shift();
+  return out.map(r => Object.fromEntries(head.map((h, i) => [h, r[i] || ""])));
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function card(r) {
+  const active = r.status === "Active";
+  const a = el("article", "", active ? "" : "off");
+  const h = el("h2");
+  if (Date.now() - Date.parse(r.first_seen) < 3 * 864e5) h.append(el("span", "New", "tag"));
+  h.append(r.title);
+  const money = v => v ? "$" + Number(v).toLocaleString("en-CA") : "not stated";
+  a.append(h,
+    el("p", [r.city, r.operatories && r.operatories + " ops", r.score && "score " + r.score].filter(Boolean).join(", ")),
+    el("p", "Asking " + money(r.asking_price) + ". Revenue " + money(r.annual_revenue) + "."),
+    el("p", (active ? "" : r.status + ". ") + "First seen " + r.first_seen + " on " + r.site, "soft"));
+  const d = el("details");
+  d.append(el("summary", "Details and broker questions"), el("p", r.summary));
+  for (const [label, key] of [["Lease", "lease"], ["Red flags", "red_flags"], ["Ask the broker", "broker_questions"]]) {
+    if (!r[key]) continue;
+    const ul = el("ul");
+    r[key].split(" | ").forEach(x => ul.append(el("li", x)));
+    d.append(el("strong", label), ul);
+  }
+  const link = el("a", "Open listing");
+  if (/^https?:\/\//.test(r.url)) link.href = r.url;
+  link.target = "_blank"; link.rel = "noopener";
+  const b = el("button", tab ? "Move back to review" : "Not interested");
+  b.onclick = () => {
+    tab ? hidden.delete(r.url) : hidden.add(r.url);
+    try { localStorage.setItem(KEY, JSON.stringify([...hidden])); }
+    catch (e) { alert("This browser couldn't save that choice."); }
+    render();
+  };
+  const bar = el("div", "", "row");
+  bar.append(link, b);
+  a.append(d, bar);
+  return a;
+}
+
+function render() {
+  const all = document.getElementById("all").checked;
+  const inTab = t => rows.filter(r => hidden.has(r.url) === !!t && (t || all || r.status === "Active"));
+  ["To review", "Not interested"].forEach((name, i) => {
+    const b = document.getElementById("t" + i);
+    b.textContent = name + " (" + inTab(i).length + ")";
+    b.setAttribute("aria-pressed", i === tab);
+  });
+  const shown = inTab(tab).sort((x, y) =>
+    (y.status === "Active") - (x.status === "Active") || y.first_seen.localeCompare(x.first_seen) || y.score - x.score);
+  const list = document.getElementById("list");
+  list.replaceChildren(...shown.map(card));
+  if (!shown.length) list.append(el("p", tab ? "Nothing set aside yet." : "Nothing left to review."));
+}
+
+document.getElementById("t0").onclick = () => { tab = 0; render(); };
+document.getElementById("t1").onclick = () => { tab = 1; render(); };
+document.getElementById("all").onchange = render;
+
+fetch("clinics.csv?" + Date.now())
+  .then(res => { if (!res.ok) throw 0; return res.text(); })
+  .then(t => { rows = parseCSV(t.replace(/^\uFEFF/, "")); render(); })
+  .catch(() => { document.getElementById("list").textContent = "Couldn't load clinics.csv. Check that it sits next to this page in the repo."; });
+</script>
+</body>
+</html>
