@@ -13,7 +13,9 @@ main{max-width:720px;margin:auto;padding:16px}
 h1{font-size:1.5rem;margin:8px 0}
 nav{display:flex;gap:8px;position:sticky;top:0;background:var(--bg);padding:8px 0}
 button{font:inherit;padding:10px 14px;border:1px solid var(--teal);border-radius:8px;background:transparent;color:var(--teal);cursor:pointer}
-nav button{flex:1}
+nav button{flex:1;padding:10px 4px}
+textarea{box-sizing:border-box;width:100%;font:inherit;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.warn{background:var(--new);padding:8px;border-radius:8px}
 button[aria-pressed=true]{background:var(--teal);color:var(--bg)}
 article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
 article.off{opacity:.6}
@@ -28,6 +30,7 @@ p{margin:6px 0}
 <body>
 <main>
 <h1>Clinics for sale</h1>
+<p id="updated" class="soft"></p>
 <details open>
   <summary><strong>What this search looks for</strong></summary>
   <ul>
@@ -40,7 +43,8 @@ p{margin:6px 0}
 </details>
 <nav>
   <button id="t0" aria-pressed="true">To review</button>
-  <button id="t1" aria-pressed="false">Not interested</button>
+  <button id="t1" aria-pressed="false">Shortlist</button>
+  <button id="t2" aria-pressed="false">Not interested</button>
 </nav>
 <p><label>Minimum operatories
 <select id="min"><option value="0">Any</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option></select></label></p>
@@ -49,8 +53,25 @@ p{margin:6px 0}
 </main>
 <script>
 const KEY = "dentalcrawl-hidden";
-let hidden = new Set(), rows = [], tab = 0;
-try { hidden = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch (e) {}
+let hidden = new Set(), short = new Set(), notes = {}, rows = [], tab = 0;
+function load(key, empty) {
+  try { return JSON.parse(localStorage.getItem(key)) || empty; } catch (e) { return empty; }
+}
+hidden = new Set(load(KEY, []));
+short = new Set(load("dentalcrawl-short", []));
+notes = load("dentalcrawl-notes", {});
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch (e) { alert("This browser couldn't save that."); }
+}
+const tabOf = url => hidden.has(url) ? 2 : short.has(url) ? 1 : 0;
+function move(url, to) {
+  hidden.delete(url); short.delete(url);
+  if (to === 1) short.add(url);
+  if (to === 2) hidden.add(url);
+  save(KEY, [...hidden]); save("dentalcrawl-short", [...short]);
+  render();
+}
 
 function parseCSV(text) {
   const out = []; let row = [], cell = "", q = false;
@@ -85,7 +106,7 @@ function card(r) {
   h.append(r.title);
   const money = v => v ? "$" + Number(v).toLocaleString("en-CA") : "not stated";
   a.append(h,
-    el("p", [r.city, r.operatories && r.operatories + " ops", r.score && "score " + r.score].filter(Boolean).join(", ")),
+    el("p", [r.city, r.operatories && r.operatories + " ops"].filter(Boolean).join(", ")),
     el("p", "Asking " + money(r.asking_price) + ". Revenue " + money(r.annual_revenue) + "."),
     el("p", (active ? "" : r.status + ". ") + "First seen " + r.first_seen + " on " + r.site, "soft"));
   const d = el("details");
@@ -99,16 +120,20 @@ function card(r) {
   const link = el("a", "Open listing");
   if (/^https?:\/\//.test(r.url)) link.href = r.url;
   link.target = "_blank"; link.rel = "noopener";
-  const b = el("button", tab ? "Move back to review" : "Not interested");
-  b.onclick = () => {
-    tab ? hidden.delete(r.url) : hidden.add(r.url);
-    try { localStorage.setItem(KEY, JSON.stringify([...hidden])); }
-    catch (e) { alert("This browser couldn't save that choice."); }
-    render();
-  };
+  const note = el("textarea");
+  note.rows = 2; note.placeholder = "Your notes";
+  note.setAttribute("aria-label", "Notes for " + r.title);
+  note.value = notes[r.url] || "";
+  note.oninput = () => { notes[r.url] = note.value; save("dentalcrawl-notes", notes); };
   const bar = el("div", "", "row");
-  bar.append(link, b);
-  a.append(d, bar);
+  bar.append(link);
+  for (const [to, label] of [[0, "Move back"], [1, "Shortlist"], [2, "Not interested"]]) {
+    if (to === tab) continue;
+    const btn = el("button", label);
+    btn.onclick = () => move(r.url, to);
+    bar.append(btn);
+  }
+  a.append(d, note, bar);
   return a;
 }
 
@@ -119,26 +144,36 @@ const enough = r => +min.value === 0 || (+min.value <= 4 && r.site === "practice
 
 function render() {
   const all = document.getElementById("all").checked;
-  const inTab = t => rows.filter(r => hidden.has(r.url) === !!t && (t || (enough(r) && (all || r.status === "Active"))));
-  ["To review", "Not interested"].forEach((name, i) => {
+  const inTab = t => rows.filter(r => tabOf(r.url) === t && (t || (enough(r) && (all || r.status === "Active"))));
+  ["To review", "Shortlist", "Not interested"].forEach((name, i) => {
     const b = document.getElementById("t" + i);
     b.textContent = name + " (" + inTab(i).length + ")";
     b.setAttribute("aria-pressed", i === tab);
   });
   const shown = inTab(tab).sort((x, y) =>
-    (y.status === "Active") - (x.status === "Active") || y.first_seen.localeCompare(x.first_seen) || y.score - x.score);
+    (y.status === "Active") - (x.status === "Active") || y.first_seen.localeCompare(x.first_seen));
   const list = document.getElementById("list");
   list.replaceChildren(...shown.map(card));
-  if (!shown.length) list.append(el("p", tab ? "Nothing set aside yet." : "Nothing left to review."));
+  if (!shown.length) list.append(el("p", ["Nothing left to review.", "Nothing shortlisted yet.", "Nothing set aside yet."][tab]));
 }
 
 document.getElementById("t0").onclick = () => { tab = 0; render(); };
 document.getElementById("t1").onclick = () => { tab = 1; render(); };
+document.getElementById("t2").onclick = () => { tab = 2; render(); };
 document.getElementById("all").onchange = render;
+
+function showUpdated() {
+  const last = rows.map(r => r.last_seen).sort().pop();
+  if (!last) return;
+  const days = Math.floor((Date.now() - Date.parse(last)) / 864e5);
+  const p = document.getElementById("updated");
+  p.textContent = "Last updated " + last + (days > 2 ? ". This is over two days old, so check that the daily run is working." : "");
+  if (days > 2) p.className = "warn";
+}
 
 fetch("clinics.csv?" + Date.now())
   .then(res => { if (!res.ok) throw 0; return res.text(); })
-  .then(t => { rows = parseCSV(t.replace(/^\uFEFF/, "")); render(); })
+  .then(t => { rows = parseCSV(t.replace(/^\uFEFF/, "")); showUpdated(); render(); })
   .catch(() => { document.getElementById("list").textContent = "Couldn't load clinics.csv. Check that it sits next to this page in the repo."; });
 </script>
 </body>
