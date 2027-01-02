@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write   # needed to save seen_listings.json back to the repo
+      pages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -67,3 +68,9 @@ jobs:
           curl -fsS -H "Title: Clinic monitor FAILED" -H "Priority: high" \
             -d "Today's run did not finish properly. Check: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             "https://ntfy.sh/$NTFY_TOPIC"
+
+      - name: Refresh website
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/$GITHUB_REPOSITORY/pages/builds
